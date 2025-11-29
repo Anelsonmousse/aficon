@@ -2,6 +2,7 @@ import { View, StyleSheet, Pressable, Text, Image, ScrollView, Dimensions, FlatL
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialIcons, FontAwesome, Feather, Octicons } from '@expo/vector-icons';
 import { useState } from 'react';
+import { useRouter } from 'expo-router';
 
 const { width } = Dimensions.get('window');
 
@@ -60,8 +61,10 @@ const profileVideos = [
 const tabs = ['Videos', 'Liked', 'Saved', 'Tagged'];
 
 export default function ProfileScreen() {
+  const router = useRouter();
+  
+  // This is always the current user's profile page
   const [activeTab, setActiveTab] = useState('Videos');
-  const [isFollowing, setIsFollowing] = useState(userData.isFollowing);
 
   const renderVideoGrid = () => (
     <View style={styles.videoGrid}>
@@ -130,9 +133,6 @@ export default function ProfileScreen() {
       <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <View style={styles.headerTop}>
-            <Pressable style={styles.backButton}>
-              <Ionicons name="chevron-back" size={24} color="#000" />
-            </Pressable>
             <View style={styles.userHeader}>
               <Text style={styles.username}>@{userData.username}</Text>
               <View style={styles.verificationBadge}>
@@ -182,24 +182,10 @@ export default function ProfileScreen() {
 
           <View style={styles.actionButtons}>
             <Pressable 
-              style={[
-                styles.editButton,
-                isFollowing && styles.followingButton
-              ]}
-              onPress={() => setIsFollowing(!isFollowing)}
+              style={styles.editButton}
+              onPress={() => router.push('/edit-profile')}
             >
-              <Text style={[
-                styles.editButtonText,
-                isFollowing && styles.followingButtonText
-              ]}>
-                {isFollowing ? 'Following' : 'Follow'}
-              </Text>
-            </Pressable>
-            <Pressable style={styles.messageButton}>
-              <Text style={styles.messageButtonText}>Message</Text>
-            </Pressable>
-            <Pressable style={styles.contactButton}>
-              <Feather name="user-plus" size={20} color="#000" />
+              <Text style={styles.editButtonText}>Edit Profile</Text>
             </Pressable>
           </View>
 
@@ -363,7 +349,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   editButton: {
-    flex: 2,
+    flex: 1,
     backgroundColor: '#ff0050',
     paddingVertical: 8,
     borderRadius: 4,
@@ -381,29 +367,6 @@ const styles = StyleSheet.create({
   },
   followingButtonText: {
     color: '#000',
-  },
-  messageButton: {
-    flex: 2,
-    backgroundColor: 'transparent',
-    borderWidth: 1,
-    borderColor: '#ccc',
-    paddingVertical: 8,
-    borderRadius: 4,
-    alignItems: 'center',
-  },
-  messageButtonText: {
-    color: '#000',
-    fontWeight: '600',
-    fontSize: 14,
-  },
-  contactButton: {
-    flex: 1,
-    backgroundColor: 'transparent',
-    borderWidth: 1,
-    borderColor: '#ccc',
-    paddingVertical: 8,
-    borderRadius: 4,
-    alignItems: 'center',
   },
   highlightsContainer: {
     marginTop: 20,

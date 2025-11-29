@@ -1,18 +1,27 @@
-import { View, StyleSheet, Pressable, Text, Dimensions, FlatList, Image } from 'react-native';
+import { View, StyleSheet, Pressable, Text, Dimensions, FlatList, Image, Platform, StatusBar, ActivityIndicator, TouchableWithoutFeedback, GestureResponderEvent } from 'react-native';
 import { VideoView, useVideoPlayer } from 'expo-video';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons, FontAwesome, MaterialIcons, Feather } from '@expo/vector-icons';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useMemo } from 'react';
 import { useIsFocused } from '@react-navigation/native';
-
-
-
+import { useRouter } from 'expo-router';
+import Slider from '@react-native-community/slider';
+import * as FileSystem from 'expo-file-system/legacy';
 
 const { width, height } = Dimensions.get('window');
+
+type DownloadProgress = {
+  [key: string]: number;
+};
+
+type CachedVideos = {
+  [key: string]: string;
+};
 
 const videoData = [
   {
     id: '1',
+    userId: 'user1',
     videoUrl: 'http://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
     username: '@creative_user',
     caption: 'Amazing nature footage! 🌿✨ #nature #beautiful',
@@ -23,6 +32,7 @@ const videoData = [
   },
   {
     id: '2',
+    userId: 'user2',
     videoUrl: 'http://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4',
     username: '@tech_lover',
     caption: 'Check out this cool animation! 🎬 #animation #art',
@@ -33,6 +43,7 @@ const videoData = [
   },
   {
     id: '3',
+    userId: 'user3',
     videoUrl: 'http://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
     username: '@dance_queen',
     caption: 'New dance routine! 💃 #dance #choreography',
@@ -43,6 +54,7 @@ const videoData = [
   },
   {
     id: '4',
+    userId: 'user4',
     videoUrl: 'http://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4',
     username: '@travel_diaries',
     caption: 'Beautiful landscapes from my trip! 🌄 #travel #wanderlust',
@@ -54,53 +66,336 @@ const videoData = [
 ];
 
 export default function HomeScreen() {
- const [currentVideoIndex, setCurrentVideoIndex] = useState(0);
+  const [currentVideoIndex, setCurrentVideoIndex] = useState(0);
   const flatListRef = useRef(null);
   const isFocused = useIsFocused();
+  const insets = useSafeAreaInsets();
+  const [downloadProgress, setDownloadProgress] = useState<DownloadProgress>({});
+  const [cachedVideos, setCachedVideos] = useState<CachedVideos>({});
+  const [preloadedVideos, setPreloadedVideos] = useState<CachedVideos>({});
+  const preloadingRef = useRef(new Set<string>());
+  
+  // Calculate nav bar height once at parent level for consistency
+  // Include system navigation bar for both iOS and Android
+  const navBarHeight = Platform.OS === 'ios' ? 40 + insets.bottom : 30 + insets.bottom;
 
-  const VideoItem = ({ item, index }) => {
-    const player = useVideoPlayer(item.videoUrl, (player) => {
-      player.loop = true;
-      // if (index === currentVideoIndex) {
-      //   player.play();
-      // } else {
-      //   player.pause();
-      // }
-    });
   useEffect(() => {
-      if (!isFocused || index !== currentVideoIndex) {
-        player.pause();
-      } else {
-        player.play();
+    if (currentVideoIndex < videoData.length - 1) {
+      const nextVideo = videoData[currentVideoIndex + 1];
+      const isAlreadyPreloading = preloadingRef.current.has(nextVideo.id);
+      const isAlreadyCached = cachedVideos[nextVideo.id] || preloadedVideos[nextVideo.id];
+      
+      if (!isAlreadyPreloading && !isAlreadyCached) {
+        preloadingRef.current.add(nextVideo.id);
+        preloadVideo(nextVideo);
       }
-    }, [isFocused, currentVideoIndex, index]);
+    }
+  }, [currentVideoIndex]);
+
+  const preloadVideo = async (video: typeof videoData[0]) => {
+    try {
+      const fileName = `${video.id}.mp4`;
+      const fileUri = `${FileSystem.cacheDirectory}${fileName}`;
+      
+      const fileInfo = await FileSystem.getInfoAsync(fileUri);
+      if (fileInfo.exists) {
+        setPreloadedVideos(prev => ({ ...prev, [video.id]: fileUri }));
+        preloadingRef.current.delete(video.id);
+        return;
+      }
+
+      const downloadResumable = FileSystem.createDownloadResumable(
+        video.videoUrl,
+        fileUri,
+        {},
+        (progress) => {
+          const percent = progress.totalBytesWritten / progress.totalBytesExpectedToWrite;
+          setDownloadProgress(prev => {
+            const prevPercent = prev[video.id];
+            if (!prevPercent || Math.abs(prevPercent - percent) > 0.05) {
+              return { ...prev, [video.id]: percent };
+            }
+            return prev;
+          });
+        }
+      );
+
+      const result = await downloadResumable.downloadAsync();
+      if (result) {
+        setPreloadedVideos(prev => ({ ...prev, [video.id]: result.uri }));
+        setCachedVideos(prev => ({ ...prev, [video.id]: result.uri }));
+        setDownloadProgress(prev => {
+          const newProgress = { ...prev };
+          delete newProgress[video.id];
+          return newProgress;
+        });
+      }
+      preloadingRef.current.delete(video.id);
+    } catch (error) {
+      console.log('Preload error:', error);
+      preloadingRef.current.delete(video.id);
+    }
+  };
+
+  const downloadVideo = async (video: typeof videoData[0]) => {
+    try {
+      const fileName = `${video.id}_downloaded.mp4`;
+      const fileUri = `${FileSystem.documentDirectory}${fileName}`;
+      
+      const downloadResumable = FileSystem.createDownloadResumable(
+        video.videoUrl,
+        fileUri,
+        {},
+        (progress) => {
+          const percent = progress.totalBytesWritten / progress.totalBytesExpectedToWrite;
+          setDownloadProgress(prev => {
+            const prevPercent = prev[`download_${video.id}`];
+            if (!prevPercent || Math.abs(prevPercent - percent) > 0.05) {
+              return { ...prev, [`download_${video.id}`]: percent };
+            }
+            return prev;
+          });
+        }
+      );
+
+      const result = await downloadResumable.downloadAsync();
+      if (result) {
+        alert('Video downloaded successfully!');
+        setDownloadProgress(prev => {
+          const newProgress = { ...prev };
+          delete newProgress[`download_${video.id}`];
+          return newProgress;
+        });
+      }
+    } catch (error) {
+      alert('Download failed');
+      console.log('Download error:', error);
+    }
+  };
+
+  const VideoItem = ({ item, index, navBarHeight }: { item: typeof videoData[0], index: number, navBarHeight: number }) => {
+    const router = useRouter();
+    const [isPlaying, setIsPlaying] = useState(false);
+    const [showSeekBar, setShowSeekBar] = useState(false);
+    const [position, setPosition] = useState(0);
+    const [duration, setDuration] = useState(0);
+    const [isCaptionExpanded, setIsCaptionExpanded] = useState(false);
+    const hideSeekBarTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const playTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const playerRef = useRef<any>(null);
+    const lockedSourceRef = useRef<string | null>(null);
+    const hasInitiatedPlayRef = useRef(false);
+    const isManuallyPausedRef = useRef(false);
+    const lastActiveIndexRef = useRef<number | null>(null);
+    const touchStartX = useRef<number | null>(null);
+    
+    // Get preferred source (cached if available)
+    const preferredSource = preloadedVideos[item.id] || cachedVideos[item.id] || item.videoUrl;
+    
+    // Lock the source once we've initialized - prevents restarts when cached version becomes available
+    const videoSource = useMemo(() => {
+      if (!lockedSourceRef.current) {
+        lockedSourceRef.current = preferredSource;
+      }
+      return lockedSourceRef.current;
+    }, [preferredSource]);
+
+    const player = useVideoPlayer(videoSource, (player) => {
+      player.loop = true;
+    });
+
+    // Update player ref when player changes
+    useEffect(() => {
+      const previousPlayer = playerRef.current;
+      playerRef.current = player;
+      
+      // Only reset playing state if this is a genuinely new player instance
+      // (not just a re-render with the same player)
+      if (player && previousPlayer !== player) {
+        setIsPlaying(false);
+        hasInitiatedPlayRef.current = false;
+      }
+    }, [player]);
+
+    useEffect(() => {
+      const shouldPlay = index === currentVideoIndex && isFocused;
+      const currentPlayer = playerRef.current;
+      
+      // Reset manual pause flag only when switching to a different video
+      if (shouldPlay && lastActiveIndexRef.current !== index) {
+        isManuallyPausedRef.current = false;
+        hasInitiatedPlayRef.current = false;
+        lastActiveIndexRef.current = index;
+      }
+      
+      // Clear any pending play timeout
+      if (playTimeoutRef.current) {
+        clearTimeout(playTimeoutRef.current);
+        playTimeoutRef.current = null;
+      }
+      
+      // Only auto-play if video should play, is not playing, hasn't been manually paused, and hasn't initiated play yet
+      if (shouldPlay && !isPlaying && !isManuallyPausedRef.current && !hasInitiatedPlayRef.current) {
+        playTimeoutRef.current = setTimeout(() => {
+          try {
+            if (currentPlayer) {
+              currentPlayer.play();
+              setIsPlaying(true);
+              hasInitiatedPlayRef.current = true;
+            }
+          } catch (error) {
+            console.log('Play error:', error);
+          }
+        }, 100);
+      } else if (!shouldPlay && isPlaying) {
+        // Video is no longer visible, pause it
+        try {
+          if (currentPlayer) {
+            currentPlayer.pause();
+            setIsPlaying(false);
+            hasInitiatedPlayRef.current = false;
+            isManuallyPausedRef.current = false;
+          }
+        } catch (error) {
+          console.log('Pause error:', error);
+        }
+      }
+
+      return () => {
+        if (playTimeoutRef.current) {
+          clearTimeout(playTimeoutRef.current);
+          playTimeoutRef.current = null;
+        }
+      };
+    }, [index, currentVideoIndex, isFocused]);
+
+    const togglePlayPause = () => {
+      try {
+        const currentPlayer = playerRef.current;
+        if (!currentPlayer) return;
+        
+        if (isPlaying) {
+          // User manually paused
+          currentPlayer.pause();
+          setIsPlaying(false);
+          isManuallyPausedRef.current = true;
+          hasInitiatedPlayRef.current = false;
+        } else {
+          // User manually playing
+          currentPlayer.play();
+          setIsPlaying(true);
+          isManuallyPausedRef.current = false;
+          hasInitiatedPlayRef.current = true;
+        }
+      } catch (error) {
+        console.log('Toggle play/pause error:', error);
+      }
+    };
+
+    const handleSeek = (value: number) => {
+      try {
+        const currentPlayer = playerRef.current;
+        if (currentPlayer) {
+          currentPlayer.currentTime = value / 1000;
+        }
+      } catch (error) {
+        console.log('Seek error:', error);
+      }
+    };
+
+    const formatTime = (millis: number) => {
+      const totalSeconds = Math.floor(millis / 1000);
+      const minutes = Math.floor(totalSeconds / 60);
+      const seconds = totalSeconds % 60;
+      return `${minutes}:${seconds.toString().padStart(2, '0')}`;
+    };
+
+    const handleLongPress = () => {
+      if (downloadProgress[`download_${item.id}`]) {
+        alert('Download already in progress');
+      } else {
+        downloadVideo(item);
+      }
+    };
+
+    const handleProfilePress = () => {
+      router.push({
+        pathname: '/user-profile',
+        params: { userId: item.userId, username: item.username }
+      });
+    };
+
+    const handleTouchStart = (e: GestureResponderEvent) => {
+      touchStartX.current = e.nativeEvent.pageX;
+    };
+
+    const handleTouchEnd = (e: GestureResponderEvent) => {
+      if (touchStartX.current !== null) {
+        const touchEndX = e.nativeEvent.pageX;
+        const diff = touchEndX - touchStartX.current;
+        // Swipe right (more than 50px)
+        if (diff > 50) {
+          handleProfilePress();
+        }
+        touchStartX.current = null;
+      }
+    };
+
     return (
-      <View style={styles.videoContainer}>
-        <VideoView
-          player={player}
-          style={styles.video}
-          contentFit="cover"
-          nativeControls={false}
-          allowsFullscreen
-          allowsPictureInPicture
-        />
+      <View 
+        style={[styles.videoContainer, { height: height - navBarHeight }]}
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+      >
+        <TouchableWithoutFeedback
+          onPress={togglePlayPause}
+          onLongPress={handleLongPress}
+          delayLongPress={800}
+        >
+          <View style={StyleSheet.absoluteFill}>
+        <View style={styles.videoWrapper} pointerEvents="box-none">
+          <VideoView
+            player={player}
+            style={styles.video}
+            contentFit="contain"
+            nativeControls={false}
+            allowsFullscreen={false}
+            allowsPictureInPicture={false}
+          />
 
-        <View style={styles.overlay}>
-          <View style={styles.topNav}>
-            <Pressable style={styles.followingButton}>
-              <Text style={[styles.navText, styles.activeNav]}>Following</Text>
-              <View style={styles.activeIndicator} />
-            </Pressable>
-            <Pressable style={styles.forYouButton}>
-              <Text style={styles.navText}>For You</Text>
-            </Pressable>
-          </View>
+          {downloadProgress[`download_${item.id}`] !== undefined && (
+            <View style={styles.downloadProgressContainer}>
+              <ActivityIndicator size="small" color="#fff" />
+              <Text style={styles.downloadProgressText}>
+                Downloading: {Math.round(downloadProgress[`download_${item.id}`] * 100)}%
+              </Text>
+            </View>
+          )}
 
-          <View style={styles.rightSidebar}>
+          {downloadProgress[item.id] !== undefined && downloadProgress[item.id] < 1 && (
+            <View style={styles.preloadIndicator}>
+              <ActivityIndicator size="small" color="#fff" />
+            </View>
+          )}
+
+          {!isPlaying && (
+            <View style={styles.playIconOverlay} pointerEvents="none">
+              <Ionicons name="play" size={80} color="rgba(255,255,255,0.9)" />
+            </View>
+          )}
+        </View>
+
+        <View style={styles.overlay} pointerEvents="box-none">
+          <View style={[styles.rightSidebar, { bottom: navBarHeight }]} pointerEvents="auto">
             <View style={styles.profileContainer}>
-              <View style={styles.profileImage}>
-                <Image source={require('../../assets/images/User.png')} width={24} />
-              </View>
+              <Pressable onPress={handleProfilePress}>
+                <View style={styles.profileImage}>
+                  <Image 
+                    source={require('../../assets/images/User.png')} 
+                    style={{ width: 48, height: 48, borderRadius: 18 }}
+                  />
+                </View>
+              </Pressable>
               <View style={styles.followButton}>
                 <Ionicons name="add" size={16} color="#fff" />
               </View>
@@ -108,22 +403,27 @@ export default function HomeScreen() {
 
             <View style={styles.actionButtons}>
               <Pressable style={styles.actionButton}>
-                <Ionicons name="heart" size={32} color="#fff" />
+                <Ionicons name="checkmark-circle" size={Platform.OS === 'android' ? 28 : 32} color="#fff" />
+                <Text style={styles.actionCount}>Vote</Text>
+              </Pressable>
+
+              <Pressable style={styles.actionButton}>
+                <Ionicons name="heart" size={Platform.OS === 'android' ? 28 : 32} color="#fff" />
                 <Text style={styles.actionCount}>{item.likes}</Text>
               </Pressable>
 
               <Pressable style={styles.actionButton}>
-                <Ionicons name="chatbubble" size={28} color="#fff" />
+                <Ionicons name="chatbubble" size={Platform.OS === 'android' ? 24 : 28} color="#fff" />
                 <Text style={styles.actionCount}>{item.comments}</Text>
               </Pressable>
 
               <Pressable style={styles.actionButton}>
-                <FontAwesome name="bookmark" size={28} color="#fff" />
+                <FontAwesome name="bookmark" size={Platform.OS === 'android' ? 24 : 28} color="#fff" />
                 <Text style={styles.actionCount}>{item.saves}</Text>
               </Pressable>
 
               <Pressable style={styles.actionButton}>
-                <Feather name="share" size={28} color="#fff" />
+                <Feather name="share" size={Platform.OS === 'android' ? 24 : 28} color="#fff" />
                 <Text style={styles.actionCount}>Share</Text>
               </Pressable>
 
@@ -133,10 +433,38 @@ export default function HomeScreen() {
             </View>
           </View>
 
-          <View style={styles.bottomContent}>
+          <View style={[styles.bottomContent, { bottom: navBarHeight }]} pointerEvents="box-none">
             <View style={styles.userInfo}>
-              <Text style={styles.username}>{item.username}</Text>
-              <Text style={styles.caption}>{item.caption}</Text>
+              <Pressable onPress={handleProfilePress}>
+                <Text style={styles.username}>{item.username}</Text>
+              </Pressable>
+              <View style={styles.captionContainer}>
+                {!isCaptionExpanded ? (
+                  <View style={styles.captionRow}>
+                    <Text 
+                      style={styles.caption}
+                      numberOfLines={1}
+                      ellipsizeMode="tail"
+                    >
+                      {item.caption}
+                    </Text>
+                    {item.caption.length > 50 && (
+                      <Pressable onPress={() => setIsCaptionExpanded(true)} pointerEvents="auto">
+                        <Text style={styles.seeMoreText}> see more</Text>
+                      </Pressable>
+                    )}
+                  </View>
+                ) : (
+                  <View>
+                    <Text style={styles.caption}>
+                      {item.caption}
+                    </Text>
+                    <Pressable onPress={() => setIsCaptionExpanded(false)} pointerEvents="auto">
+                      <Text style={styles.seeMoreText}>see less</Text>
+                    </Pressable>
+                  </View>
+                )}
+              </View>
               <View style={styles.musicInfo}>
                 <MaterialIcons name="music-note" size={14} color="#fff" />
                 <Text style={styles.musicText}>{item.music}</Text>
@@ -144,27 +472,35 @@ export default function HomeScreen() {
             </View>
           </View>
         </View>
+        </View>
+      </TouchableWithoutFeedback>
       </View>
     );
   };
 
-  const onViewableItemsChanged = useRef(({ viewableItems }) => {
-   if (viewableItems.length > 0 && isFocused) {
+  const onViewableItemsChanged = useRef(({ viewableItems }: any) => {
+    if (viewableItems.length > 0 && isFocused) {
       setCurrentVideoIndex(viewableItems[0].index);
     }
   }).current;
 
-  const viewabilityConfig = useRef({
-    itemVisiblePercentThreshold: 50
-  }).current;
-
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.container}>
+        <View style={styles.topNav}>
+          <Pressable style={styles.followingButton}>
+            <Text style={[styles.navText, styles.activeNav]}>Following</Text>
+            <View style={styles.activeIndicator} />
+          </Pressable>
+          <Pressable style={styles.forYouButton}>
+            <Text style={styles.navText}>For You</Text>
+          </Pressable>
+        </View>
+
         <FlatList
           ref={flatListRef}
           data={videoData}
-          renderItem={({ item, index }) => <VideoItem item={item} index={index} />}
+          renderItem={({ item, index }) => <VideoItem item={item} index={index} navBarHeight={navBarHeight} />}
           keyExtractor={item => item.id}
           pagingEnabled
           showsVerticalScrollIndicator={false}
@@ -176,26 +512,6 @@ export default function HomeScreen() {
           snapToAlignment="start"
           decelerationRate="fast"
         />
-
-        {/* <View style={styles.bottomNav}>
-          <Pressable style={styles.navItem}>
-            <Ionicons name="home" size={28} color="#fff" />
-          </Pressable>
-          <Pressable style={styles.navItem}>
-            <Ionicons name="search" size={28} color="#fff" />
-          </Pressable>
-          <Pressable style={styles.navItem}>
-            <View style={styles.plusButton}>
-              <Ionicons name="add" size={28} color="#000" />
-            </View>
-          </Pressable>
-          <Pressable style={styles.navItem}>
-            <Ionicons name="chatbubble" size={28} color="#fff" />
-          </Pressable>
-          <Pressable style={styles.navItem}>
-            <Ionicons name="person" size={28} color="#fff" />
-          </Pressable>
-        </View> */}
       </View>
     </SafeAreaView>
   );
@@ -214,25 +530,96 @@ const styles = StyleSheet.create({
     width: width,
     height: height,
     position: 'relative',
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#000',
+  },
+  videoWrapper: {
+    width: '100%',
+    height: '100%',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   video: {
     width: '100%',
     height: '100%',
+    backgroundColor: '#000',
+  },
+  playIconOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 10,
+    pointerEvents: 'none',
+  },
+  seekButton: {
     position: 'absolute',
+    backgroundColor: 'rgba(0,0,0,0.7)',
+    padding: 8,
+    borderRadius: 20,
+    zIndex: 100,
+  },
+  seekBarContainer: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.7)',
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    zIndex: 50,
+  },
+  slider: {
+    flex: 1,
+    marginHorizontal: 10,
+    height: 40,
+  },
+  timeText: {
+    color: '#fff',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  downloadProgressContainer: {
+    position: 'absolute',
+    top: 20,
+    left: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.7)',
+    padding: 10,
+    borderRadius: 8,
+    zIndex: 100,
+  },
+  downloadProgressText: {
+    color: '#fff',
+    marginLeft: 8,
+    fontSize: 12,
+  },
+  preloadIndicator: {
+    position: 'absolute',
+    top: 20,
+    right: 20,
+    backgroundColor: 'rgba(0,0,0,0.7)',
+    padding: 8,
+    borderRadius: 20,
+    zIndex: 100,
   },
   overlay: {
     ...StyleSheet.absoluteFillObject,
     zIndex: 1,
+    pointerEvents: 'box-none',
   },
   topNav: {
     position: 'absolute',
-    top: 50,
+    top: 20,
     left: 0,
     right: 0,
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    zIndex: 10,
+    zIndex: 1000,
   },
   followingButton: {
     marginRight: 30,
@@ -260,7 +647,6 @@ const styles = StyleSheet.create({
   rightSidebar: {
     position: 'absolute',
     right: 12,
-    bottom: 120,
     alignItems: 'center',
     zIndex: 10,
   },
@@ -269,9 +655,9 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   profileImage: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: 'rgba(255, 255, 255, 0.2)',
     justifyContent: 'center',
     alignItems: 'center',
@@ -286,6 +672,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#ff0050',
     justifyContent: 'center',
     alignItems: 'center',
+    position: 'absolute',
+    bottom: -4,
+    alignSelf: 'center',
   },
   actionButtons: {
     alignItems: 'center',
@@ -319,59 +708,47 @@ const styles = StyleSheet.create({
   bottomContent: {
     position: 'absolute',
     left: 12,
-    bottom: 120,
     right: 80,
     zIndex: 10,
   },
   userInfo: {
-    marginBottom: 16,
+    marginBottom: 0,
   },
   username: {
     color: '#fff',
     fontSize: 16,
     fontWeight: 'bold',
-    marginBottom: 8,
+    marginBottom: 6,
+  },
+  captionContainer: {
+    marginBottom: 6,
+  },
+  captionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
   },
   caption: {
     color: '#fff',
     fontSize: 14,
-    marginBottom: 8,
     lineHeight: 18,
+    flexShrink: 1,
+  },
+  seeMoreText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '600',
+    opacity: 0.8,
   },
   musicInfo: {
     flexDirection: 'row',
     alignItems: 'center',
+    marginTop: 0,
   },
   musicText: {
     color: '#fff',
     fontSize: 13,
     marginLeft: 4,
     fontWeight: '500',
-  },
-  bottomNav: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    alignItems: 'center',
-    backgroundColor: '#000',
-    paddingVertical: 12,
-    borderTopWidth: 0.2,
-    borderTopColor: 'rgba(255, 255, 255, 0.2)',
-    zIndex: 10,
-  },
-  navItem: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  plusButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 8,
-    backgroundColor: '#fff',
-    justifyContent: 'center',
-    alignItems: 'center',
   },
 });
