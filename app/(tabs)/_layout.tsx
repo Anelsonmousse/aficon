@@ -1,12 +1,11 @@
+import { Ionicons } from '@expo/vector-icons';
 import { Tabs, useRouter } from 'expo-router';
 import React from 'react';
-import { View, Pressable, StyleSheet, Platform } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { HapticTab } from '@/components/haptic-tab';
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { Colors } from '../../constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 
 function CreateTabButton(props: any) {
@@ -36,7 +35,7 @@ export default function TabLayout() {
         tabBarStyle: {
           backgroundColor: '#000',
           borderTopWidth: 0,
-          height: Platform.OS === 'ios' ? 85 + insets.bottom : 60 + insets.bottom,
+          height: Platform.OS === 'ios' ? 60 + insets.bottom : 60 + insets.bottom,
           paddingBottom: Platform.OS === 'ios' ? 25 + insets.bottom : 8 + insets.bottom,
           paddingTop: 8,
         },
@@ -62,7 +61,7 @@ export default function TabLayout() {
           tabBarIcon: () => (
             <View style={styles.plusButtonContainer}>
               <View style={styles.plusButton}>
-                <Ionicons name="add" size={26} color="#000" />
+                <Ionicons name="add" size={Platform.OS === 'ios' ? 34 : 26} color="#000" />
               </View>
             </View>
           ),
@@ -93,13 +92,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   plusButton: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
+    width: Platform.OS === 'ios' ? 60 : 50,
+    height: Platform.OS === 'ios' ? 60 : 50,
+    borderRadius: Platform.OS === 'ios' ? 30 : 25,
     backgroundColor: '#fff',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: Platform.OS === 'ios' ? 20 : 0,
+    
   },
   plusButtonWrapper: {
     flex: 1,

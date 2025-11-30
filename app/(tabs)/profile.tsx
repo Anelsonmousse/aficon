@@ -670,14 +670,14 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
     borderRadius: 8,
     paddingHorizontal: 12,
-    paddingVertical: Platform.OS === 'ios' ? 8 : 2,
+    paddingVertical: Platform.OS === 'ios' ? 8 : 4,
     color: '#fff',
     fontSize: Platform.OS === 'ios' ? 14 : 10,
     borderColor: '#fff',
     borderWidth: 1,
   },
   fullScreenSearchButton: {
-    paddingVertical: Platform.OS === 'ios' ? 8 : 2,
+    paddingVertical: Platform.OS === 'ios' ? 8 : 4,
     paddingHorizontal: 12,
   },
   fullScreenSearchButtonText: {
