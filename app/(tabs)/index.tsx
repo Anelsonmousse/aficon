@@ -484,6 +484,10 @@ export default function HomeScreen() {
     }
   }).current;
 
+  const viewabilityConfig = useMemo(() => ({
+    itemVisiblePercentThreshold: 80
+  }), []);
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.container}>
@@ -501,16 +505,19 @@ export default function HomeScreen() {
           ref={flatListRef}
           data={videoData}
           renderItem={({ item, index }) => <VideoItem item={item} index={index} navBarHeight={navBarHeight} />}
-          keyExtractor={item => item.id}
+          keyExtractor={(item, index) => `${item.id}-${index}`}
           pagingEnabled
           showsVerticalScrollIndicator={false}
           onViewableItemsChanged={onViewableItemsChanged}
-          viewabilityConfig={{
-            itemVisiblePercentThreshold: 50
-          }}
-          snapToInterval={height}
+          viewabilityConfig={viewabilityConfig}
+          snapToInterval={height - navBarHeight}
           snapToAlignment="start"
           decelerationRate="fast"
+          getItemLayout={(data, index) => ({
+            length: height - navBarHeight,
+            offset: (height - navBarHeight) * index,
+            index,
+          })}
         />
       </View>
     </SafeAreaView>

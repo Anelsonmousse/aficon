@@ -1,10 +1,10 @@
-import { View, StyleSheet, Pressable, Text, Image, ScrollView, Dimensions, FlatList } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons, MaterialIcons, FontAwesome, Feather, Octicons } from '@expo/vector-icons';
-import { useState } from 'react';
+import { FontAwesome, Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import { useMemo, useRef, useState } from 'react';
+import { Dimensions, FlatList, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-const { width } = Dimensions.get('window');
+const { width, height } = Dimensions.get('window');
 
 const userData = {
   id: '1',
@@ -25,62 +25,116 @@ const profileVideos = [
     thumbnail: 'https://picsum.photos/200/300?random=1',
     views: '2.4M',
     likes: '345K',
+    votes: '12K',
+    comments: '8.2K',
+    saves: '45K',
+    shares: '3.1K',
   },
   {
     id: '2',
     thumbnail: 'https://picsum.photos/200/300?random=2',
     views: '1.8M',
     likes: '287K',
+    votes: '9.5K',
+    comments: '6.8K',
+    saves: '38K',
+    shares: '2.4K',
   },
   {
     id: '3',
     thumbnail: 'https://picsum.photos/200/300?random=3',
     views: '3.2M',
     likes: '512K',
+    votes: '18K',
+    comments: '12.5K',
+    saves: '67K',
+    shares: '4.8K',
   },
   {
     id: '4',
     thumbnail: 'https://picsum.photos/200/300?random=4',
     views: '1.2M',
     likes: '198K',
+    votes: '7.2K',
+    comments: '4.9K',
+    saves: '29K',
+    shares: '1.8K',
   },
   {
     id: '5',
     thumbnail: 'https://picsum.photos/200/300?random=5',
     views: '4.1M',
     likes: '623K',
+    votes: '22K',
+    comments: '15.3K',
+    saves: '89K',
+    shares: '6.2K',
   },
   {
     id: '6',
     thumbnail: 'https://picsum.photos/200/300?random=6',
     views: '2.9M',
     likes: '421K',
+    votes: '15K',
+    comments: '10.7K',
+    saves: '56K',
+    shares: '4.1K',
   },
 ];
 
-const tabs = ['Videos', 'Liked', 'Saved', 'Tagged'];
+const tabs = [
+  { id: 'Videos', icon: 'grid-outline', activeIcon: 'grid' },
+  { id: 'Liked', icon: 'heart-outline', activeIcon: 'heart' },
+  { id: 'Saved', icon: 'bookmark-outline', activeIcon: 'bookmark' },
+  { id: 'Tagged', icon: 'pricetag-outline', activeIcon: 'pricetag' },
+];
 
 export default function ProfileScreen() {
   const router = useRouter();
+  const windowDimensions = useWindowDimensions();
   
   // This is always the current user's profile page
   const [activeTab, setActiveTab] = useState('Videos');
+  const [fullScreenIndex, setFullScreenIndex] = useState<number | null>(null);
+  const fullScreenFlatListRef = useRef<FlatList>(null);
+
+  const openFullScreen = (index: number) => {
+    setFullScreenIndex(index);
+  };
+
+  const closeFullScreen = () => {
+    setFullScreenIndex(null);
+  };
+
+  const onFullScreenViewableItemsChanged = useRef(({ viewableItems }: any) => {
+    if (viewableItems.length > 0) {
+      setFullScreenIndex(viewableItems[0].index);
+    }
+  }).current;
+
+  const fullScreenViewabilityConfig = useMemo(() => ({
+    itemVisiblePercentThreshold: 50
+  }), []);
 
   const renderVideoGrid = () => (
     <View style={styles.videoGrid}>
       {profileVideos.map((video, index) => (
-        <Pressable key={video.id} style={styles.videoItem}>
+        <Pressable 
+          key={video.id} 
+          style={styles.videoItem}
+          onPress={() => openFullScreen(index)}
+        >
           <Image 
             source={{ uri: video.thumbnail }} 
             style={styles.videoThumbnail}
           />
           <View style={styles.videoOverlay}>
             <View style={styles.videoStats}>
-              <Ionicons name="play" size={14} color="#fff" />
+              <Ionicons name="play" size={12} color="#fff" />
               <Text style={styles.videoStatText}>{video.views}</Text>
             </View>
             <View style={styles.videoStats}>
-              <Ionicons name="heart" size={14} color="#fff" />
+              <Ionicons name="heart" size={12} color="#fff" />
               <Text style={styles.videoStatText}>{video.likes}</Text>
             </View>
           </View>
@@ -88,6 +142,66 @@ export default function ProfileScreen() {
       ))}
     </View>
   );
+
+  const renderFullScreenItem = ({ item, index }: { item: typeof profileVideos[0], index: number }) => {
+    const bottomStatsHeight = 60; // Approximate height of bottom stats
+    const imageHeight = windowDimensions.height - (Platform.OS === 'ios' ? 40 : 0) - bottomStatsHeight;
+    
+    return (
+    <View style={[styles.fullScreenItem, { height: windowDimensions.height }]}>
+      <Image 
+        source={{ uri: item.thumbnail }} 
+        style={[styles.fullScreenImage, { height: imageHeight }]}
+        resizeMode="cover"
+      />
+      <View style={styles.fullScreenNavBar}>
+        <Pressable style={styles.fullScreenBackButton} onPress={closeFullScreen}>
+          <Ionicons name="arrow-back" size={24} color="#fff" />
+        </Pressable>
+        <TextInput
+          style={styles.fullScreenSearchInput}
+          placeholder="Find related content"
+          placeholderTextColor="#999"
+        />
+        <Pressable style={styles.fullScreenSearchButton}>
+          <Text style={styles.fullScreenSearchButtonText}>Search</Text>
+        </Pressable>
+      </View>
+      <View style={styles.fullScreenActionButtons}>
+        <Pressable style={styles.fullScreenActionButton}>
+          <Ionicons name="checkmark-circle" size={32} color="#fff" />
+          <Text style={styles.fullScreenActionCount}>{item.votes}</Text>
+        </Pressable>
+        <Pressable style={styles.fullScreenActionButton}>
+          <Ionicons name="heart" size={32} color="#fff" />
+          <Text style={styles.fullScreenActionCount}>{item.likes}</Text>
+        </Pressable>
+        <Pressable style={styles.fullScreenActionButton}>
+          <Ionicons name="chatbubble" size={28} color="#fff" />
+          <Text style={styles.fullScreenActionCount}>{item.comments}</Text>
+        </Pressable>
+        <Pressable style={styles.fullScreenActionButton}>
+          <FontAwesome name="bookmark" size={28} color="#fff" />
+          <Text style={styles.fullScreenActionCount}>{item.saves}</Text>
+        </Pressable>
+        <Pressable style={styles.fullScreenActionButton}>
+          <Ionicons name="share-social" size={28} color="#fff" />
+          <Text style={styles.fullScreenActionCount}>{item.shares}</Text>
+        </Pressable>
+      </View>
+      <View style={styles.fullScreenBottomStats}>
+        <View style={styles.fullScreenBottomStat}>
+          <Ionicons name="play-circle" size={18} color="#fff" />
+          <Text style={styles.fullScreenBottomStatText}>{item.views} views</Text>
+        </View>
+        <Pressable style={styles.fullScreenAnalyticsButton}>
+          <Ionicons name="stats-chart" size={18} color="#fff" />
+          <Text style={styles.fullScreenAnalyticsText}>View analytics</Text>
+        </Pressable>
+      </View>
+    </View>
+    );
+  };
 
   const renderLikedContent = () => (
     <View style={styles.emptyState}>
@@ -217,20 +331,19 @@ export default function ProfileScreen() {
         <View style={styles.tabContainer}>
           {tabs.map((tab) => (
             <Pressable
-              key={tab}
+              key={tab.id}
               style={[
                 styles.tab,
-                activeTab === tab && styles.activeTab
+                activeTab === tab.id && styles.activeTab
               ]}
-              onPress={() => setActiveTab(tab)}
+              onPress={() => setActiveTab(tab.id)}
             >
-              <Text style={[
-                styles.tabText,
-                activeTab === tab && styles.activeTabText
-              ]}>
-                {tab}
-              </Text>
-              {activeTab === tab && <View style={styles.tabIndicator} />}
+              <Ionicons 
+                name={activeTab === tab.id ? tab.activeIcon as any : tab.icon as any} 
+                size={24} 
+                color={activeTab === tab.id ? '#000' : '#666'} 
+              />
+              {activeTab === tab.id && <View style={styles.tabIndicator} />}
             </Pressable>
           ))}
         </View>
@@ -240,9 +353,36 @@ export default function ProfileScreen() {
         </View>
       </ScrollView>
 
-      <Pressable style={styles.floatingActionButton}>
-        <Ionicons name="add" size={24} color="#fff" />
-      </Pressable>
+      <Modal
+        visible={fullScreenIndex !== null}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={closeFullScreen}
+      >
+        <View style={styles.fullScreenContainer}>
+          {fullScreenIndex !== null && (
+            <FlatList
+              ref={fullScreenFlatListRef}
+              data={profileVideos}
+              renderItem={renderFullScreenItem}
+              keyExtractor={(item) => item.id}
+              pagingEnabled
+              showsVerticalScrollIndicator={false}
+              initialScrollIndex={fullScreenIndex}
+              onViewableItemsChanged={onFullScreenViewableItemsChanged}
+              viewabilityConfig={fullScreenViewabilityConfig}
+              snapToInterval={windowDimensions.height}
+              snapToAlignment="start"
+              decelerationRate="fast"
+              getItemLayout={(data, index) => ({
+                length: windowDimensions.height,
+                offset: windowDimensions.height * index,
+                index,
+              })}
+            />
+          )}
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -300,7 +440,7 @@ const styles = StyleSheet.create({
     height: 80,
     borderRadius: 40,
     borderWidth: 2,
-    borderColor: '#ff0050',
+    borderColor: '#20D5EC',
   },
   privateBadge: {
     position: 'absolute',
@@ -350,7 +490,7 @@ const styles = StyleSheet.create({
   },
   editButton: {
     flex: 1,
-    backgroundColor: '#ff0050',
+    backgroundColor: '#20D5EC',
     paddingVertical: 8,
     borderRadius: 4,
     alignItems: 'center',
@@ -391,7 +531,7 @@ const styles = StyleSheet.create({
     height: 64,
     borderRadius: 32,
     borderWidth: 2,
-    borderColor: '#ff0050',
+    borderColor: '#20D5EC',
     padding: 2,
   },
   highlightImage: {
@@ -457,11 +597,13 @@ const styles = StyleSheet.create({
     bottom: 8,
     left: 8,
     right: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   videoStats: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 4,
   },
   videoStatText: {
     color: '#fff',
@@ -489,20 +631,109 @@ const styles = StyleSheet.create({
     color: '#666',
     textAlign: 'center',
   },
-  floatingActionButton: {
-    position: 'absolute',
-    bottom: 20,
-    right: 20,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: '#ff0050',
+  fullScreenContainer: {
+    flex: 1,
+    backgroundColor: '#000',
+  },
+  fullScreenItem: {
+    width: width,
     justifyContent: 'center',
     alignItems: 'center',
-    elevation: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
+    backgroundColor: '#000',
+  },
+  fullScreenImage: {
+    width: '100%',
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+  },
+  fullScreenNavBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'transparent',
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    paddingTop: Platform.OS === 'ios' ? 70 : 20,
+    gap: 12,
+    zIndex: 10,
+  },
+  fullScreenBackButton: {
+    padding: 4,
+  },
+  fullScreenSearchInput: {
+    flex: 1,
+    backgroundColor: 'transparent',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: Platform.OS === 'ios' ? 8 : 2,
+    color: '#fff',
+    fontSize: Platform.OS === 'ios' ? 14 : 10,
+    borderColor: '#fff',
+    borderWidth: 1,
+  },
+  fullScreenSearchButton: {
+    paddingVertical: Platform.OS === 'ios' ? 8 : 2,
+    paddingHorizontal: 12,
+  },
+  fullScreenSearchButtonText: {
+    color: '#fff',
+    fontSize: Platform.OS === 'ios' ? 14 : 10,
+    fontWeight: '500',
+  },
+  fullScreenBottomStats: {
+    position: 'absolute',
+    bottom: Platform.OS === 'ios' ? 40 : 0,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+    backgroundColor: '#000',
+  },
+  fullScreenBottomStat: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  fullScreenBottomStatText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  fullScreenAnalyticsButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  fullScreenAnalyticsText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  fullScreenActionButtons: {
+    position: 'absolute',
+    right: 16,
+    bottom: Platform.OS === 'ios' ? 120 : 80,
+    alignItems: 'center',
+    gap: 20,
+  },
+  fullScreenActionButton: {
+    alignItems: 'center',
+    gap: 4,
+  },
+  fullScreenActionCount: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '600',
+    textShadowColor: 'rgba(0,0,0,0.8)',
+    textShadowOffset: { width: 1, height: 1 },
+    textShadowRadius: 2,
   },
 });

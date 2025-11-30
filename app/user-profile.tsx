@@ -323,7 +323,7 @@ const styles = StyleSheet.create({
     height: 80,
     borderRadius: 40,
     borderWidth: 2,
-    borderColor: '#ff0050',
+    borderColor: '#20D5EC',
   },
   privateBadge: {
     position: 'absolute',
@@ -414,7 +414,7 @@ const styles = StyleSheet.create({
     height: 64,
     borderRadius: 32,
     borderWidth: 2,
-    borderColor: '#ff0050',
+    borderColor: '#20D5EC',
     padding: 2,
   },
   highlightImage: {
