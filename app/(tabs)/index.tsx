@@ -7,6 +7,8 @@ import { useIsFocused } from '@react-navigation/native';
 import { useRouter } from 'expo-router';
 import Slider from '@react-native-community/slider';
 import * as FileSystem from 'expo-file-system/legacy';
+import SignUp from '../auth/sign_up';
+import SignInModal from '../auth/siign_in_modal';
 
 const { width, height } = Dimensions.get('window');
 
@@ -17,6 +19,7 @@ type DownloadProgress = {
 type CachedVideos = {
   [key: string]: string;
 };
+
 
 const videoData = [
   {
@@ -74,6 +77,18 @@ export default function HomeScreen() {
   const [cachedVideos, setCachedVideos] = useState<CachedVideos>({});
   const [preloadedVideos, setPreloadedVideos] = useState<CachedVideos>({});
   const preloadingRef = useRef(new Set<string>());
+
+ const [showSignUpModal, setShowSignUpModal] = useState(false);
+  const [showSignInModal, setShowSignInModal] = useState(false);
+
+
+      useEffect(() => {
+    const timer = setTimeout(() => {
+      setShowSignUpModal(true);
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, []);
   
   // Calculate nav bar height once at parent level for consistency
   // Include system navigation bar for both iOS and Android
@@ -518,6 +533,22 @@ export default function HomeScreen() {
             offset: (height - navBarHeight) * index,
             index,
           })}
+        />
+          <SignUp 
+          visible={showSignUpModal} 
+          onClose={() => setShowSignUpModal(false)}
+          onSignInPress={() => {
+            setShowSignUpModal(false);
+            setTimeout(() => setShowSignInModal(true), 100);
+          }}
+        />
+         <SignInModal 
+          visible={showSignInModal} 
+          onClose={() => setShowSignInModal(false)}
+          onSignUpPress={() => {
+            setShowSignInModal(false);
+            setTimeout(() => setShowSignUpModal(true), 100);
+          }}
         />
       </View>
     </SafeAreaView>

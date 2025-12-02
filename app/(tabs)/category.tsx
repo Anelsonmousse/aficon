@@ -97,13 +97,33 @@ const categories = [
 
 export default function CategoryScreen() {
   const isFocused = useIsFocused();
+  const [selectedCategories, setSelectedCategories] = useState<typeof categories[0][]>([]);
 
-  const handleCategoryPress = (category: typeof categories[0]) => {
-    console.log('Selected category:', category.name);
-    // Navigate to category detail page
+  const toggleCategory = (category: typeof categories[0]) => {
+    setSelectedCategories(prev => {
+      const isSelected = prev.find(c => c.id === category.id);
+      
+      if (isSelected) {
+        // Remove if already selected
+        return prev.filter(c => c.id !== category.id);
+      } else {
+        // Add if less than 3 selected
+        if (prev.length < 3) {
+          return [...prev, category];
+        }
+        // Don't add if already 3 selected
+        return prev;
+      }
+    });
   };
 
-  const CategoryCard = ({ item, index }: { item: typeof categories[0], index: number }) => {
+  interface CategoryCardProps {
+    item: typeof categories[0];
+    index: number;
+    isSelected: boolean;
+  }
+
+  const CategoryCard = ({ item, index, isSelected }: CategoryCardProps) => {
     const player = useVideoPlayer(item.videoUrl, (player) => {
       player.loop = true;
       player.muted = true;
@@ -121,9 +141,10 @@ export default function CategoryScreen() {
       <Pressable
         style={[
           styles.categoryCard,
-          { marginRight: index % 2 === 0 ? 8 : 0 }
+          { marginRight: index % 2 === 0 ? 8 : 0 },
+          isSelected && styles.selectedCard
         ]}
-        onPress={() => handleCategoryPress(item)}
+        onPress={() => toggleCategory(item)}
       >
         <VideoView
           player={player}
@@ -135,7 +156,14 @@ export default function CategoryScreen() {
         />
         <View style={styles.categoryOverlay}>
           <View style={styles.gradientOverlay} />
-          <Text style={styles.categoryName}>{item.name}</Text>
+          <View style={styles.headerRow}>
+            <Text style={styles.categoryName}>{item.name}</Text>
+            {isSelected && (
+              <View style={styles.selectedBadge}>
+                <Text style={styles.selectedCheck}>✓</Text>
+              </View>
+            )}
+          </View>
           <View style={styles.categoryStats}>
             <Text style={styles.categoryStatText}>{item.creators} creators</Text>
             <Text style={styles.categoryStatText}>• {item.videos} videos</Text>
@@ -149,12 +177,22 @@ export default function CategoryScreen() {
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.container}>
         <View style={styles.header}>
-          <Text style={styles.headerTitle}>Categories</Text>
+          <Text style={styles.headerTitle}>Select Categories</Text>
+          <Text style={styles.subtitle}>
+            Choose {3 - selectedCategories.length} more
+            {selectedCategories.length === 3 && ' (Maximum reached)'}
+          </Text>
         </View>
 
         <FlatList
           data={categories}
-          renderItem={({ item, index }) => <CategoryCard item={item} index={index} />}
+          renderItem={({ item, index }) => (
+            <CategoryCard 
+              item={item} 
+              index={index} 
+              isSelected={selectedCategories.some(c => c.id === item.id)} 
+            />
+          )}
           keyExtractor={(item) => item.id}
           numColumns={2}
           contentContainerStyle={styles.gridContent}
@@ -229,6 +267,36 @@ const styles = StyleSheet.create({
     textShadowOffset: { width: 0, height: 2 },
     textShadowRadius: 4,
     zIndex: 1,
+  },
+  subtitle: {
+    fontSize: 14,
+    color: '#888',
+    marginTop: 4,
+  },
+  selectedCard: {
+    borderWidth: 2,
+    borderColor: '#4CAF50',
+    shadowColor: '#4CAF50',
+    shadowOpacity: 0.3,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    zIndex: 1,
+  },
+  selectedBadge: {
+    backgroundColor: '#4CAF50',
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  selectedCheck: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: 'bold',
   },
   categoryStats: {
     flexDirection: 'row',
