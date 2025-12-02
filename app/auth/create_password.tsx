@@ -23,7 +23,6 @@ export default function Password() {
     const handleNext = () => {
         if (isPasswordValid) {
             router.push('/auth/username');
-            alert('Password created successfully!');
         } else {
             alert('Please meet all password requirements');
         }
@@ -211,7 +210,7 @@ const styles = StyleSheet.create({
         fontWeight: '500',
     },
     nextButton: {
-        backgroundColor: '#ff0050',
+        backgroundColor: '#20D5EC',
         padding: 16,
         borderRadius: 8,
         alignItems: 'center',

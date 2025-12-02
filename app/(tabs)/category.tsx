@@ -1,8 +1,9 @@
-import { View, StyleSheet, Pressable, Text, Dimensions, FlatList } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { VideoView, useVideoPlayer } from 'expo-video';
-import { useState, useEffect, useRef } from 'react';
 import { useIsFocused } from '@react-navigation/native';
+import { useRouter } from 'expo-router';
+import { VideoView, useVideoPlayer } from 'expo-video';
+import { useEffect } from 'react';
+import { Dimensions, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 const { width } = Dimensions.get('window');
 const cardWidth = (width - 24) / 2; // Two columns with padding
@@ -97,33 +98,14 @@ const categories = [
 
 export default function CategoryScreen() {
   const isFocused = useIsFocused();
-  const [selectedCategories, setSelectedCategories] = useState<typeof categories[0][]>([]);
-
-  const toggleCategory = (category: typeof categories[0]) => {
-    setSelectedCategories(prev => {
-      const isSelected = prev.find(c => c.id === category.id);
-      
-      if (isSelected) {
-        // Remove if already selected
-        return prev.filter(c => c.id !== category.id);
-      } else {
-        // Add if less than 3 selected
-        if (prev.length < 3) {
-          return [...prev, category];
-        }
-        // Don't add if already 3 selected
-        return prev;
-      }
-    });
-  };
+  const router = useRouter();
 
   interface CategoryCardProps {
     item: typeof categories[0];
     index: number;
-    isSelected: boolean;
   }
 
-  const CategoryCard = ({ item, index, isSelected }: CategoryCardProps) => {
+  const CategoryCard = ({ item, index }: CategoryCardProps) => {
     const player = useVideoPlayer(item.videoUrl, (player) => {
       player.loop = true;
       player.muted = true;
@@ -141,10 +123,13 @@ export default function CategoryScreen() {
       <Pressable
         style={[
           styles.categoryCard,
-          { marginRight: index % 2 === 0 ? 8 : 0 },
-          isSelected && styles.selectedCard
+          { marginRight: index % 2 === 0 ? 8 : 0 }
         ]}
-        onPress={() => toggleCategory(item)}
+        onPress={() => {
+          // Navigate to category videos page
+          // TODO: Create category detail page
+          console.log('Navigate to category:', item.id, item.name);
+        }}
       >
         <VideoView
           player={player}
@@ -158,11 +143,6 @@ export default function CategoryScreen() {
           <View style={styles.gradientOverlay} />
           <View style={styles.headerRow}>
             <Text style={styles.categoryName}>{item.name}</Text>
-            {isSelected && (
-              <View style={styles.selectedBadge}>
-                <Text style={styles.selectedCheck}>✓</Text>
-              </View>
-            )}
           </View>
           <View style={styles.categoryStats}>
             <Text style={styles.categoryStatText}>{item.creators} creators</Text>
@@ -177,11 +157,7 @@ export default function CategoryScreen() {
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.container}>
         <View style={styles.header}>
-          <Text style={styles.headerTitle}>Select Categories</Text>
-          <Text style={styles.subtitle}>
-            Choose {3 - selectedCategories.length} more
-            {selectedCategories.length === 3 && ' (Maximum reached)'}
-          </Text>
+          <Text style={styles.headerTitle}>Categories</Text>
         </View>
 
         <FlatList
@@ -189,8 +165,7 @@ export default function CategoryScreen() {
           renderItem={({ item, index }) => (
             <CategoryCard 
               item={item} 
-              index={index} 
-              isSelected={selectedCategories.some(c => c.id === item.id)} 
+              index={index}
             />
           )}
           keyExtractor={(item) => item.id}
@@ -256,7 +231,6 @@ const styles = StyleSheet.create({
   gradientOverlay: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(0,0,0,0.4)',
-    background: 'linear-gradient(to top, rgba(0,0,0,0.8) 0%, rgba(0,0,0,0) 100%)',
   },
   categoryName: {
     fontSize: 24,
@@ -268,35 +242,11 @@ const styles = StyleSheet.create({
     textShadowRadius: 4,
     zIndex: 1,
   },
-  subtitle: {
-    fontSize: 14,
-    color: '#888',
-    marginTop: 4,
-  },
-  selectedCard: {
-    borderWidth: 2,
-    borderColor: '#4CAF50',
-    shadowColor: '#4CAF50',
-    shadowOpacity: 0.3,
-  },
   headerRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     zIndex: 1,
-  },
-  selectedBadge: {
-    backgroundColor: '#4CAF50',
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  selectedCheck: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: 'bold',
   },
   categoryStats: {
     flexDirection: 'row',

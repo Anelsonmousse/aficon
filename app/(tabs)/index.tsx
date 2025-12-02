@@ -1,12 +1,11 @@
-import { View, StyleSheet, Pressable, Text, Dimensions, FlatList, Image, Platform, StatusBar, ActivityIndicator, TouchableWithoutFeedback, GestureResponderEvent } from 'react-native';
-import { VideoView, useVideoPlayer } from 'expo-video';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons, FontAwesome, MaterialIcons, Feather } from '@expo/vector-icons';
-import { useEffect, useRef, useState, useMemo } from 'react';
+import { Feather, FontAwesome, Ionicons, MaterialIcons } from '@expo/vector-icons';
 import { useIsFocused } from '@react-navigation/native';
-import { useRouter } from 'expo-router';
-import Slider from '@react-native-community/slider';
 import * as FileSystem from 'expo-file-system/legacy';
+import { useRouter } from 'expo-router';
+import { VideoView, useVideoPlayer } from 'expo-video';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Dimensions, FlatList, GestureResponderEvent, Image, Platform, Pressable, StyleSheet, Text, TouchableWithoutFeedback, View } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import SignUp from '../auth/sign_up';
 import SignInModal from '../auth/siign_in_modal';
 
@@ -707,7 +706,7 @@ const styles = StyleSheet.create({
     width: 24,
     height: 24,
     borderRadius: 12,
-    backgroundColor: '#ff0050',
+    backgroundColor: '#20D5EC',
     justifyContent: 'center',
     alignItems: 'center',
     position: 'absolute',

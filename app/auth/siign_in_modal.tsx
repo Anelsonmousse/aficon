@@ -95,7 +95,7 @@ export default function SignInModal({ visible, onClose, onSignUpPress }: SignInM
                             <View style={styles.bottom}>
                                 <Text style={styles.bottomText}>Don't have an account? </Text>
                                 <TouchableOpacity onPress={handleSignUp}>
-                                    <Text style={[styles.bottomText, {color: '#ff0050'}]}>Sign up</Text>
+                                    <Text style={[styles.bottomText, {color: '#20D5EC'}]}>Sign up</Text>
                                 </TouchableOpacity>
                             </View>
                         </View>
@@ -154,7 +154,7 @@ const styles = StyleSheet.create({
     },
     continueButton: {
         width: '100%',
-        backgroundColor: '#ff0050',
+        backgroundColor: '#20D5EC',
         padding: 15,
         borderRadius: 8,
         alignItems: 'center',

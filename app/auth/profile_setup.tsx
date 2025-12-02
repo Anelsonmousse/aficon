@@ -90,7 +90,7 @@ const styles = StyleSheet.create({
     borderBottomColor: '#f0f0f0',
   },
   skipText: {
-    color: '#ff0050',
+    color: '#20D5EC',
     fontSize: 16,
     fontWeight: '600',
   },
@@ -129,7 +129,7 @@ const styles = StyleSheet.create({
   },
   nextButton: {
     width: '100%',
-    backgroundColor: '#ff0050',
+    backgroundColor: '#20D5EC',
     padding: 16,
     borderRadius: 8,
     alignItems: 'center',

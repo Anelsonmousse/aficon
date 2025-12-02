@@ -289,13 +289,13 @@ const styles = StyleSheet.create({
     color: '#000',
   },
   forgotPassword: {
-    color: '#ff0050',
+    color: '#20D5EC',
     fontSize: 14,
     fontWeight: '600',
     marginBottom: 20,
   },
   codeButton: {
-    backgroundColor: '#ff0050',
+    backgroundColor: '#20D5EC',
     padding: 14,
     borderRadius: 8,
     alignItems: 'center',
@@ -307,7 +307,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   loginButton: {
-    backgroundColor: '#ff0050',
+    backgroundColor: '#20D5EC',
     padding: 14,
     borderRadius: 8,
     alignItems: 'center',
@@ -365,7 +365,7 @@ const styles = StyleSheet.create({
   },
   signUpText: {
     fontSize: 14,
-    color: '#ff0050',
+    color: '#20D5EC',
     fontWeight: '600',
   },
   headerTitle: {

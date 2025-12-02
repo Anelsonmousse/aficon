@@ -1,17 +1,11 @@
-import { Modal, StyleSheet, Text, TouchableOpacity, View, Dimensions, TextInput, Keyboard, ActivityIndicator } from 'react-native';
-import React, { useState, useRef, useEffect } from 'react';
-import { FontAwesome, MaterialIcons } from '@expo/vector-icons';
+import { MaterialIcons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Dimensions, Keyboard, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 const { width, height } = Dimensions.get('window');
 
-type OTPVerificationProps = {
-  visible: boolean;
-  onClose: () => void;
-  phoneNumber: string;
-  countryCode: string;
-};
-
-export default function OTPVerification({ visible, onClose }: OTPVerificationProps) {
+export default function OTPVerification() {
   const [otp, setOtp] = useState(['', '', '', '', '', '']);
   const [timer, setTimer] = useState(60);
   const [canResend, setCanResend] = useState(false);
@@ -20,8 +14,7 @@ export default function OTPVerification({ visible, onClose }: OTPVerificationPro
   const router = useRouter();
   const params = useLocalSearchParams();
 
-    const phoneNumber = params.phoneNumber as string;
-  const countryCode = params.countryCode as string;
+  const email = params.email as string;
 
   useEffect(() => {
     if ( timer > 0) {
@@ -37,18 +30,16 @@ export default function OTPVerification({ visible, onClose }: OTPVerificationPro
 
       return () => clearInterval(interval);
     }
-  }, [visible, timer]);
+  }, [timer]);
 
   useEffect(() => {
-    if (visible) {
-      setOtp(['', '', '', '', '', '']);
-      setTimer(60);
-      setCanResend(false);
-      setTimeout(() => {
-        inputRefs.current[0]?.focus();
-      }, 300);
-    }
-  }, [visible]);
+    setOtp(['', '', '', '', '', '']);
+    setTimer(60);
+    setCanResend(false);
+    setTimeout(() => {
+      inputRefs.current[0]?.focus();
+    }, 300);
+  }, []);
 
 const handleResendCode = () => {
     if (canResend) {
@@ -97,8 +88,6 @@ const handleResendCode = () => {
     setIsResending(true);
     
     setTimeout(() => {
-      alert('Phone number verified successfully!');
-
       router.push('/auth/birthday');
     //   onClose();
     }, 500);
@@ -128,18 +117,12 @@ const handleResend = () => {
   };
 
   return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      transparent={false}
-      onRequestClose={onClose}
-    >
-      <View style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top']}>
         <View style={styles.header}>
-          <TouchableOpacity onPress={onClose} style={styles.backButton}>
+          <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
             <MaterialIcons name="arrow-back" size={24} color="black" />
           </TouchableOpacity>
-           <TouchableOpacity onPress={onClose} style={styles.backButton}>
+           <TouchableOpacity style={styles.backButton}>
             <MaterialIcons name="help-outline" size={24} color="black" />
           </TouchableOpacity>
         </View>
@@ -148,7 +131,7 @@ const handleResend = () => {
           <Text style={styles.title}>Enter 6-digit code</Text>
           <Text style={styles.subtitle}>
             Enter the 6-digit code we sent to{' '}
-            <Text style={styles.phoneText}>+{countryCode} {phoneNumber}</Text>
+            <Text style={styles.phoneText}>{email}</Text>
           </Text>
 
           {/* OTP Input Boxes */}
@@ -156,7 +139,7 @@ const handleResend = () => {
             {otp.map((digit, index) => (
               <TextInput
                 key={index}
-                ref={(ref) => (inputRefs.current[index] = ref)}
+                ref={(ref) => { inputRefs.current[index] = ref; }}
                 style={[
                   styles.otpBox,
                   digit ? styles.otpBoxFilled : null,
@@ -212,8 +195,7 @@ const handleResend = () => {
              <Text style={styles.helpTextII}>Request Phone Call</Text>
           </TouchableOpacity>
         </View>
-      </View>
-    </Modal>
+    </SafeAreaView>
   );
 }
 
@@ -226,7 +208,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 10,
+    paddingTop: Platform.OS === 'ios' ? 20 : 10,
     borderBottomWidth: 1,
     borderBottomColor: '#f0f0f0',
   },
@@ -244,7 +226,7 @@ const styles = StyleSheet.create({
   content: {
     flex: 1,
     paddingHorizontal: 24,
-    paddingTop: 10,
+    paddingTop: Platform.OS === 'ios' ? 20 : 10,
   },
   title: {
     fontSize: 38,
@@ -290,7 +272,7 @@ const styles = StyleSheet.create({
   },
   timerText: {
     fontSize: 14,
-    color: '#ff0050',
+    color: '#20D5EC',
     fontWeight: '600',
   },
    timerTextActive: {
@@ -304,12 +286,12 @@ const styles = StyleSheet.create({
   },
   resendText: {
     fontSize: 14,
-    color: '#ff0050',
+    color: '#20D5EC',
     fontWeight: '600',
   },
   verifyButton: {
     width: '100%',
-    backgroundColor: '#ff0050',
+    backgroundColor: '#20D5EC',
     padding: 16,
     borderRadius: 8,
     alignItems: 'center',
@@ -337,7 +319,7 @@ const styles = StyleSheet.create({
   },
     helpTextII: {
     fontSize: 16,
-    color: '#ff0050',
+    color: '#20D5EC',
     fontWeight: '500',
 
   },

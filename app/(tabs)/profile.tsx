@@ -446,7 +446,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 0,
     right: 0,
-    backgroundColor: '#ff0050',
+    backgroundColor: '#20D5EC',
     borderRadius: 8,
     padding: 2,
   },

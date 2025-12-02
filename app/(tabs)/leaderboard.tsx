@@ -161,7 +161,7 @@ export default function LeaderboardScreen() {
     } else if (badgeType === 'rising') {
       return (
         <View style={[styles.rankBadge, styles.risingBadge]}>
-          <Ionicons name="trending-up" size={16} color="#FF0050" />
+          <Ionicons name="trending-up" size={16} color="#20D5EC" />
         </View>
       );
     } else {
@@ -446,7 +446,7 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
   activeTimeFrameButton: {
-    backgroundColor: '#ff0050',
+    backgroundColor: '#20D5EC',
   },
   timeFrameText: {
     fontSize: 14,
@@ -505,7 +505,7 @@ const styles = StyleSheet.create({
   myRankNumber: {
     fontSize: 16,
     fontWeight: 'bold',
-    color: '#ff0050',
+    color: '#20D5EC',
   },
   myRankContent: {
     flexDirection: 'row',
@@ -732,7 +732,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 8,
     borderRadius: 6,
-    backgroundColor: '#ff0050',
+    backgroundColor: '#20D5EC',
   },
   followingButton: {
     backgroundColor: 'transparent',
@@ -765,7 +765,7 @@ const styles = StyleSheet.create({
   },
   selectedCategoryCard: {
     backgroundColor: '#ffe6eb',
-    borderColor: '#ff0050',
+    borderColor: '#20D5EC',
   },
   categoryIcon: {
     fontSize: 32,

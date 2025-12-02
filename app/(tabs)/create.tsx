@@ -242,14 +242,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   recordButtonActive: {
-    backgroundColor: '#ff0050',
-    borderColor: '#ff0050',
+    backgroundColor: '#20D5EC',
+    borderColor: '#20D5EC',
   },
   recordIcon: {
     width: 50,
     height: 50,
     borderRadius: 25,
-    backgroundColor: '#ff0050',
+    backgroundColor: '#20D5EC',
   },
   stopIcon: {
     width: 30,

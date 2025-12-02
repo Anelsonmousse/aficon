@@ -44,7 +44,6 @@ export default function Birthday() {
     }
 
     router.push('/auth/create_password');
-    alert('Birthday saved!');
   };
 
   return (
@@ -175,7 +174,7 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   nextButton: {
-    backgroundColor: '#ff0050',
+    backgroundColor: '#20D5EC',
     padding: 16,
     borderRadius: 8,
     alignItems: 'center',

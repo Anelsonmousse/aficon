@@ -329,7 +329,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 0,
     right: 0,
-    backgroundColor: '#ff0050',
+    backgroundColor: '#20D5EC',
     borderRadius: 8,
     padding: 2,
   },
@@ -373,7 +373,7 @@ const styles = StyleSheet.create({
   },
   editButton: {
     flex: 1,
-    backgroundColor: '#ff0050',
+    backgroundColor: '#20D5EC',
     paddingVertical: 8,
     borderRadius: 4,
     alignItems: 'center',

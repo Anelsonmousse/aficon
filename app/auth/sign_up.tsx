@@ -2,7 +2,6 @@ import { FontAwesome, MaterialIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import React, { useState } from 'react';
 import { ActivityIndicator, Dimensions, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import CountryPicker, { Country, CountryCode } from 'react-native-country-picker-modal';
 
 const { width, height } = Dimensions.get('window');
 
@@ -13,18 +12,8 @@ type SignUpProps = {
 };
 
 export default function SignUp({ visible, onClose, onSignInPress }: SignUpProps) {
-    const [countryCode, setCountryCode] = useState<CountryCode>('NG');
-    const [country, setCountry] = useState<Country | null>(null);
-    const [callingCode, setCallingCode] = useState('234');
-    const [phoneNumber, setPhoneNumber] = useState('');
-    const [showCountryPicker, setShowCountryPicker] = useState(false);
+    const [email, setEmail] = useState('');
     const [loading, setLoading] = useState(false);
-
-    const onSelectCountry = (selectedCountry: Country) => {
-        setCountryCode(selectedCountry.cca2);
-        setCountry(selectedCountry);
-        setCallingCode(selectedCountry.callingCode[0]);
-    };
 
     const signIn = () => {
         onClose(); 
@@ -34,17 +23,22 @@ export default function SignUp({ visible, onClose, onSignInPress }: SignUpProps)
     };
 
     const handleContinue = () => {
-        if (phoneNumber.trim().length > 0) {
+        if (email.trim().length > 0) {
+            // Basic email validation
+            const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+            if (!emailRegex.test(email)) {
+                alert('Please enter a valid email address');
+                return;
+            }
             onClose();
             router.push({
                 pathname: '/auth/otp_verify',
                 params: {
-                    phoneNumber: phoneNumber,
-                    countryCode: callingCode
+                    email: email
                 }
             });
         } else {
-            alert('Please enter your phone number');
+            alert('Please enter your email address');
         }
     };
 
@@ -73,55 +67,18 @@ export default function SignUp({ visible, onClose, onSignInPress }: SignUpProps)
                                 Create a profile, follow other accounts, make your own videos, and more.
                             </Text>
 
-                            <View style={styles.phoneInputContainer}>
-                                <TouchableOpacity
-                                    style={styles.countryCodeButton}
-                                    onPress={() => setShowCountryPicker(true)}
-                                >
-                                    <CountryPicker
-                                        countryCode={countryCode}
-                                        withFilter
-                                        withFlag
-                                        withCallingCode
-                                        withEmoji
-                                        onSelect={onSelectCountry}
-                                        visible={showCountryPicker}
-                                        onClose={() => setShowCountryPicker(false)}
-                                        containerButtonStyle={styles.countryPickerButton}
-                                    />
-                                    <Text style={styles.countryCodeText}>+{callingCode}</Text>
-                                    <MaterialIcons name="arrow-drop-down" size={20} color="black" />
-                                </TouchableOpacity>
-                                <View style={styles.divider} />
-
-                                <TextInput
-                                    style={styles.phoneInput}
-                                    placeholder="Phone number"
-                                    keyboardType="phone-pad"
-                                    value={phoneNumber}
-                                    onChangeText={setPhoneNumber}
-                                    placeholderTextColor="#999"
-                                />
-                            </View>
+                            <TextInput
+                                style={styles.emailInput}
+                                placeholder="Email"
+                                keyboardType="email-address"
+                                autoCapitalize="none"
+                                value={email}
+                                onChangeText={setEmail}
+                                placeholderTextColor="#999"
+                            />
 
                             <TouchableOpacity style={styles.continueButton} onPress={handleContinue}>
                                 {loading ? <ActivityIndicator color="white" size="small" /> : <Text style={styles.continueButtonText}>Continue</Text>}
-                            </TouchableOpacity>
-
-                            <View style={styles.orDividerContainer}>
-                                <View style={styles.orLine} />
-                                <Text style={styles.orText}>OR</Text>
-                                <View style={styles.orLine} />
-                            </View>
-
-                            <TouchableOpacity style={styles.socialButton}>
-                                <MaterialIcons name="email" size={20} color="black" />
-                                <Text style={styles.socialButtonText}>Continue with email</Text>
-                            </TouchableOpacity>
-
-                            <TouchableOpacity style={styles.socialButton}>
-                                <FontAwesome name="facebook" size={20} color="#1877F2" />
-                                <Text style={styles.socialButtonText}>Continue with Facebook</Text>
                             </TouchableOpacity>
 
                             <TouchableOpacity style={styles.socialButton}>
@@ -138,7 +95,7 @@ export default function SignUp({ visible, onClose, onSignInPress }: SignUpProps)
                             <View style={styles.bottom}>
                                 <Text style={styles.bottomText}>Already have an account? </Text>
                                 <TouchableOpacity onPress={signIn}>
-                                    <Text style={[styles.bottomText, { color: '#ff0050' }]}>Sign in</Text>
+                                    <Text style={[styles.bottomText, { color: '#20D5EC' }]}>Sign in</Text>
                                 </TouchableOpacity>
                             </View>
                         </View>
@@ -186,46 +143,21 @@ const styles = StyleSheet.create({
         marginBottom: 30,
         paddingHorizontal: 20,
     },
-    phoneInputContainer: {
+    emailInput: {
         width: '100%',
-        flexDirection: 'row',
-        alignItems: 'center',
         borderWidth: 1,
         borderColor: '#ddd',
         borderRadius: 8,
-        overflow: 'hidden',
-        marginBottom: 10,
-    },
-    countryCodeButton: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 12,
-        paddingVertical: 15,
-    },
-    countryPickerButton: {
-        marginRight: 5,
-    },
-    countryCodeText: {
-        fontSize: 16,
-        color: '#000',
-        marginRight: 4,
-        marginLeft: 5,
-    },
-    divider: {
-        width: 1,
-        height: 30,
-        backgroundColor: '#ddd',
-    },
-    phoneInput: {
-        flex: 1,
         paddingHorizontal: 15,
         paddingVertical: 15,
         fontSize: 16,
         color: '#000',
+        backgroundColor: '#f9f9f9',
+        marginBottom: 10,
     },
     continueButton: {
         width: '100%',
-        backgroundColor: '#ff0050',
+        backgroundColor: '#20D5EC',
         padding: 15,
         borderRadius: 8,
         alignItems: 'center',
@@ -236,23 +168,6 @@ const styles = StyleSheet.create({
         color: 'white',
         fontSize: 16,
         fontWeight: '600',
-    },
-    orDividerContainer: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        width: '100%',
-        marginBottom: 20,
-    },
-    orLine: {
-        flex: 1,
-        height: 1,
-        backgroundColor: '#ddd',
-    },
-    orText: {
-        marginHorizontal: 15,
-        color: '#666',
-        fontSize: 14,
-        fontWeight: '500',
     },
     socialButton: {
         width: '100%',

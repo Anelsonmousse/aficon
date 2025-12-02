@@ -96,7 +96,7 @@ const styles = StyleSheet.create({
     marginBottom: 30,
   },
   nextButton: {
-    backgroundColor: '#ff0050',
+    backgroundColor: '#20D5EC',
     padding: 16,
     borderRadius: 8,
     alignItems: 'center',

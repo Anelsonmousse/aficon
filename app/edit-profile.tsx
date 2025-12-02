@@ -175,7 +175,7 @@ const styles = StyleSheet.create({
   saveText: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#ff0050',
+    color: '#20D5EC',
   },
   content: {
     flex: 1,
@@ -195,7 +195,7 @@ const styles = StyleSheet.create({
     height: 100,
     borderRadius: 50,
     borderWidth: 2,
-    borderColor: '#ff0050',
+    borderColor: '#20D5EC',
   },
   editImageButton: {
     position: 'absolute',
@@ -204,7 +204,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: '#ff0050',
+    backgroundColor: '#20D5EC',
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 3,
@@ -212,7 +212,7 @@ const styles = StyleSheet.create({
   },
   changePhotoText: {
     fontSize: 14,
-    color: '#ff0050',
+    color: '#20D5EC',
     fontWeight: '600',
   },
   formSection: {
