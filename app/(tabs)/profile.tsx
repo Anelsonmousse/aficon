@@ -8,8 +8,8 @@ const { width, height } = Dimensions.get('window');
 
 const userData = {
   id: '1',
-  username: 'tiktok_user',
-  displayName: 'TikTok User',
+  username: 'Africon_user',
+  displayName: 'Africon User',
   bio: 'Digital Creator 🎬\nFollow for daily content!\n📧: contact@example.com',
   followers: '2.5M',
   following: '245',

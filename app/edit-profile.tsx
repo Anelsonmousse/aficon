@@ -1,14 +1,14 @@
-import { View, StyleSheet, Pressable, Text, TextInput, ScrollView, Image, Platform } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useState } from 'react';
 import { useRouter } from 'expo-router';
+import { useState } from 'react';
+import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export default function EditProfileScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const [displayName, setDisplayName] = useState('TikTok User');
-  const [username, setUsername] = useState('tiktok_user');
+  const [displayName, setDisplayName] = useState('Africon User');
+  const [username, setUsername] = useState('Africon_user');
   const [bio, setBio] = useState('Digital Creator 🎬\nFollow for daily content!\n📧: contact@example.com');
   const [website, setWebsite] = useState('');
   const [email, setEmail] = useState('contact@example.com');
