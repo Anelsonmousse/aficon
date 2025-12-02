@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Tabs, useRouter } from 'expo-router';
 import React from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
@@ -60,12 +61,19 @@ export default function TabLayout() {
           title: '',
           tabBarIcon: () => (
             <View style={styles.plusButtonContainer}>
+              <View style={styles.glowContainer}>
+                <LinearGradient
+                  colors={['#20D5EC', '#20D5EC']}
+                  style={styles.glowGradient}
+                />
+              </View>
               <View style={styles.plusButton}>
-                <Ionicons name="add" size={Platform.OS === 'ios' ? 34 : 26} color="#000" />
+                <Ionicons name="add" size={Platform.OS === 'ios' ? 34 : 26} color="#fff" />
               </View>
             </View>
           ),
           tabBarButton: CreateTabButton,
+          tabBarStyle: { position: 'absolute', display: 'none' },
         }}
       />
       <Tabs.Screen
@@ -90,15 +98,31 @@ const styles = StyleSheet.create({
   plusButtonContainer: {
     alignItems: 'center',
     justifyContent: 'center',
+    position: 'relative',
+  },
+  glowContainer: {
+    position: 'absolute',
+    width: Platform.OS === 'ios' ? 70 : 60,
+    height: Platform.OS === 'ios' ? 70 : 60,
+    borderRadius: Platform.OS === 'ios' ? 35 : 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  glowGradient: {
+    width: '100%',
+    height: '100%',
+    borderRadius: Platform.OS === 'ios' ? 35 : 30,
+    opacity: 0.6,
   },
   plusButton: {
     width: Platform.OS === 'ios' ? 60 : 50,
     height: Platform.OS === 'ios' ? 60 : 50,
     borderRadius: Platform.OS === 'ios' ? 30 : 25,
-    backgroundColor: '#fff',
+    backgroundColor: '#000',
     alignItems: 'center',
     justifyContent: 'center',
-    
+    borderWidth: 2,
+    borderColor: '#20D5EC',
   },
   plusButtonWrapper: {
     flex: 1,

@@ -3,13 +3,25 @@ import { View, StyleSheet, Pressable, Text, Platform, ActivityIndicator } from '
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { CameraView, CameraType, useCameraPermissions } from 'expo-camera';
+import { useRouter } from 'expo-router';
 
 export default function CreateScreen() {
+  const router = useRouter();
   const [facing, setFacing] = useState<CameraType>('back');
   const [isRecording, setIsRecording] = useState(false);
+  const [isCameraReady, setIsCameraReady] = useState(false);
   const [permission, requestPermission] = useCameraPermissions();
   const cameraRef = useRef<CameraView>(null);
   const insets = useSafeAreaInsets();
+
+  const handleClose = () => {
+    router.push('/(tabs)/');
+  };
+
+  const handleCameraReady = () => {
+    console.log('Camera is ready');
+    setIsCameraReady(true);
+  };
 
   useEffect(() => {
     if (!permission?.granted) {
@@ -17,21 +29,39 @@ export default function CreateScreen() {
     }
   }, [permission]);
 
+  useEffect(() => {
+    // Reset camera ready state when facing changes
+    setIsCameraReady(false);
+  }, [facing]);
+
   const toggleCameraFacing = () => {
+    setIsCameraReady(false);
     setFacing(current => (current === 'back' ? 'front' : 'back'));
   };
 
   const startRecording = async () => {
-    if (!cameraRef.current) return;
+    if (!cameraRef.current) {
+      console.log('Camera ref not available');
+      return;
+    }
+
+    if (!isCameraReady) {
+      console.log('Camera not ready yet, please wait...');
+      return;
+    }
     
     try {
       setIsRecording(true);
-      await cameraRef.current.recordAsync({
+      console.log('Starting recording...');
+      const recording = cameraRef.current.recordAsync({
         quality: '720p',
         maxDuration: 60, // 60 seconds max
       });
+      console.log('Recording promise created');
+      // Note: recordAsync returns a promise that resolves when recording stops
+      // We don't await it here, we'll handle it in stopRecording
     } catch (error) {
-      console.error('Error recording video:', error);
+      console.error('Error starting recording:', error);
       setIsRecording(false);
     }
   };
@@ -50,10 +80,42 @@ export default function CreateScreen() {
     }
   };
 
+  const takePicture = async () => {
+    if (!cameraRef.current || !isCameraReady) {
+      console.log('Camera not ready yet');
+      return;
+    }
+    
+    try {
+      const photo = await cameraRef.current.takePictureAsync({
+        quality: 1,
+        base64: false,
+      });
+      console.log('Photo taken:', photo);
+      // Handle the photo here (e.g., navigate to preview/edit screen)
+    } catch (error) {
+      console.error('Error taking picture:', error);
+    }
+  };
+
   const handleRecordPress = () => {
-    if (isRecording) {
-      stopRecording();
-    } else {
+    if (!isCameraReady) {
+      console.log('Please wait for camera to be ready');
+      return;
+    }
+    
+    // Take a picture on single press
+    takePicture();
+  };
+
+  const handleLongPress = () => {
+    if (!isCameraReady) {
+      console.log('Please wait for camera to be ready');
+      return;
+    }
+    
+    // Start recording on long press
+    if (!isRecording) {
       startRecording();
     }
   };
@@ -78,24 +140,46 @@ export default function CreateScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <View style={styles.container}>
       <CameraView
         ref={cameraRef}
         style={styles.camera}
         facing={facing}
+        onCameraReady={handleCameraReady}
       >
         <View style={styles.overlay}>
+          {!isCameraReady && (
+            <View style={styles.loadingOverlay}>
+              <ActivityIndicator size="large" color="#fff" />
+              <Text style={styles.loadingText}>Preparing camera...</Text>
+            </View>
+          )}
+          
+          <Pressable
+            style={[styles.closeButton, { top: insets.top + 16 }]}
+            onPress={handleClose}
+          >
+            <Ionicons name="close" size={28} color="#fff" />
+          </Pressable>
           <Pressable
             style={[styles.flipButton, { top: insets.top + 16 }]}
             onPress={toggleCameraFacing}
+            disabled={!isCameraReady}
           >
-            <Ionicons name="camera-reverse" size={28} color="#fff" />
+            <Ionicons name="camera-reverse" size={28} color={isCameraReady ? "#fff" : "#666"} />
           </Pressable>
 
           <View style={styles.bottomControls}>
             <Pressable
-              style={[styles.recordButton, isRecording && styles.recordButtonActive]}
+              style={[
+                styles.recordButton, 
+                isRecording && styles.recordButtonActive,
+                !isCameraReady && styles.recordButtonDisabled
+              ]}
               onPress={handleRecordPress}
+              onLongPress={handleLongPress}
+              delayLongPress={300}
+              disabled={!isCameraReady}
             >
               {isRecording ? (
                 <View style={styles.stopIcon} />
@@ -106,7 +190,7 @@ export default function CreateScreen() {
           </View>
         </View>
       </CameraView>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -121,6 +205,14 @@ const styles = StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: 'transparent',
+  },
+  closeButton: {
+    position: 'absolute',
+    left: 16,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    borderRadius: 25,
+    padding: 12,
+    zIndex: 10,
   },
   flipButton: {
     position: 'absolute',
@@ -181,5 +273,21 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 16,
     fontWeight: '600',
+  },
+  loadingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,0,0,0.7)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 100,
+  },
+  loadingText: {
+    color: '#fff',
+    fontSize: 16,
+    marginTop: 16,
+    fontWeight: '500',
+  },
+  recordButtonDisabled: {
+    opacity: 0.5,
   },
 });
