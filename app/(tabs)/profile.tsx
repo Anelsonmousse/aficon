@@ -1,7 +1,7 @@
 import { FontAwesome, Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useMemo, useRef, useState } from 'react';
-import { Dimensions, FlatList, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Dimensions, FlatList, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 const { width, height } = Dimensions.get('window');
@@ -92,10 +92,13 @@ const tabs = [
 export default function ProfileScreen() {
   const router = useRouter();
   const windowDimensions = useWindowDimensions();
+  const colorScheme = useColorScheme();
+  const isDark = colorScheme === 'dark';
   
   // This is always the current user's profile page
   const [activeTab, setActiveTab] = useState('Videos');
   const [fullScreenIndex, setFullScreenIndex] = useState<number | null>(null);
+  const [showMenuModal, setShowMenuModal] = useState(false);
   const fullScreenFlatListRef = useRef<FlatList>(null);
 
   const openFullScreen = (index: number) => {
@@ -115,6 +118,32 @@ export default function ProfileScreen() {
   const fullScreenViewabilityConfig = useMemo(() => ({
     itemVisiblePercentThreshold: 50
   }), []);
+
+  const dynamicStyles = {
+    safeArea: { backgroundColor: isDark ? '#000' : '#fff' },
+    container: { backgroundColor: isDark ? '#000' : '#fff' },
+    header: { borderBottomColor: isDark ? '#333' : '#f0f0f0' },
+    headerUsername: { color: isDark ? '#fff' : '#000' },
+    displayName: { color: isDark ? '#fff' : '#000' },
+    statCard: { 
+      backgroundColor: isDark ? '#1a1a1a' : '#f8f9fa',
+      borderColor: isDark ? '#333' : '#e9ecef'
+    },
+    statCardNumber: { color: isDark ? '#fff' : '#000' },
+    statCardLabel: { color: isDark ? '#999' : '#666' },
+    bio: { color: isDark ? '#ccc' : '#333' },
+    tabContainer: { 
+      borderBottomColor: isDark ? '#333' : '#f0f0f0',
+      backgroundColor: isDark ? '#000' : '#fff',
+    },
+    tabIcon: { color: isDark ? '#666' : '#999' },
+    emptyStateTitle: { color: isDark ? '#fff' : '#000' },
+    emptyStateText: { color: isDark ? '#999' : '#666' },
+    menuModal: {
+      backgroundColor: isDark ? '#1a1a1a' : '#fff',
+    },
+    menuItemText: { color: isDark ? '#fff' : '#000' },
+  };
 
   const renderVideoGrid = () => (
     <View style={styles.videoGrid}>
@@ -205,25 +234,25 @@ export default function ProfileScreen() {
 
   const renderLikedContent = () => (
     <View style={styles.emptyState}>
-      <Ionicons name="heart-outline" size={64} color="#666" />
-      <Text style={styles.emptyStateTitle}>No liked videos yet</Text>
-      <Text style={styles.emptyStateText}>Videos you like will appear here</Text>
+      <Ionicons name="heart-outline" size={64} color={isDark ? '#666' : '#666'} />
+      <Text style={[styles.emptyStateTitle, dynamicStyles.emptyStateTitle]}>No liked videos yet</Text>
+      <Text style={[styles.emptyStateText, dynamicStyles.emptyStateText]}>Videos you like will appear here</Text>
     </View>
   );
 
   const renderSavedContent = () => (
     <View style={styles.emptyState}>
-      <FontAwesome name="bookmark-o" size={64} color="#666" />
-      <Text style={styles.emptyStateTitle}>No saved videos</Text>
-      <Text style={styles.emptyStateText}>Save videos to watch later</Text>
+      <FontAwesome name="bookmark-o" size={64} color={isDark ? '#666' : '#666'} />
+      <Text style={[styles.emptyStateTitle, dynamicStyles.emptyStateTitle]}>No saved videos</Text>
+      <Text style={[styles.emptyStateText, dynamicStyles.emptyStateText]}>Save videos to watch later</Text>
     </View>
   );
 
   const renderTaggedContent = () => (
     <View style={styles.emptyState}>
-      <Ionicons name="person-outline" size={64} color="#666" />
-      <Text style={styles.emptyStateTitle}>No tagged videos</Text>
-      <Text style={styles.emptyStateText}>You haven't been tagged in any videos</Text>
+      <Ionicons name="person-outline" size={64} color={isDark ? '#666' : '#666'} />
+      <Text style={[styles.emptyStateTitle, dynamicStyles.emptyStateTitle]}>No tagged videos</Text>
+      <Text style={[styles.emptyStateText, dynamicStyles.emptyStateText]}>You haven't been tagged in any videos</Text>
     </View>
   );
 
@@ -243,92 +272,79 @@ export default function ProfileScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
-        <View style={styles.header}>
+    <SafeAreaView style={[styles.safeArea, dynamicStyles.safeArea]}>
+      <ScrollView style={[styles.container, dynamicStyles.container]} showsVerticalScrollIndicator={false}>
+        {/* Header with username and menu */}
+        <View style={[styles.header, dynamicStyles.header]}>
           <View style={styles.headerTop}>
             <View style={styles.userHeader}>
-              <Text style={styles.username}>@{userData.username}</Text>
+              <Text style={[styles.headerUsername, dynamicStyles.headerUsername]}>@{userData.username}</Text>
               <View style={styles.verificationBadge}>
-                <Ionicons name="checkmark-circle" size={14} color="#20D5EC" />
+                <Ionicons name="checkmark-circle" size={16} color="#20D5EC" />
               </View>
             </View>
-            <Pressable style={styles.menuButton}>
-              <Ionicons name="ellipsis-horizontal" size={24} color="#000" />
+            <Pressable style={styles.menuButton} onPress={() => setShowMenuModal(true)}>
+              <Ionicons name="ellipsis-horizontal" size={24} color={isDark ? '#fff' : '#000'} />
             </Pressable>
           </View>
         </View>
 
+        {/* Profile Section - New Design */}
         <View style={styles.profileSection}>
-          <View style={styles.profileHeader}>
+          {/* Large Profile Image - Centered */}
+          <View style={styles.profileImageWrapper}>
             <View style={styles.profileImageContainer}>
               <Image 
                 source={{ uri: 'https://picsum.photos/200/200?random=profile' }}
                 style={styles.profileImage}
               />
-              {userData.isPrivate && (
-                <View style={styles.privateBadge}>
-                  <Ionicons name="lock-closed" size={12} color="#fff" />
-                </View>
-              )}
-            </View>
-            
-            <View style={styles.statsContainer}>
-              <View style={styles.statItem}>
-                <Text style={styles.statNumber}>{userData.videos}</Text>
-                <Text style={styles.statLabel}>Videos</Text>
-              </View>
-              <View style={styles.statItem}>
-                <Text style={styles.statNumber}>{userData.followers}</Text>
-                <Text style={styles.statLabel}>Followers</Text>
-              </View>
-              <View style={styles.statItem}>
-                <Text style={styles.statNumber}>{userData.following}</Text>
-                <Text style={styles.statLabel}>Following</Text>
-              </View>
             </View>
           </View>
 
-          <View style={styles.userInfo}>
-            <Text style={styles.displayName}>{userData.displayName}</Text>
-            <Text style={styles.bio}>{userData.bio}</Text>
+          {/* Display Name */}
+          <Text style={[styles.displayName, dynamicStyles.displayName]}>{userData.displayName}</Text>
+
+          {/* Stats Cards - Modern Card Design */}
+          <View style={styles.statsCardsContainer}>
+            <View style={[styles.statCard, dynamicStyles.statCard]}>
+              <Ionicons name="videocam" size={20} color="#20D5EC" />
+              <Text style={[styles.statCardNumber, dynamicStyles.statCardNumber]}>{userData.videos}</Text>
+              <Text style={[styles.statCardLabel, dynamicStyles.statCardLabel]}>Videos</Text>
+            </View>
+            <View style={[styles.statCard, dynamicStyles.statCard]}>
+              <Ionicons name="people" size={20} color="#20D5EC" />
+              <Text style={[styles.statCardNumber, dynamicStyles.statCardNumber]}>{userData.followers}</Text>
+              <Text style={[styles.statCardLabel, dynamicStyles.statCardLabel]}>Followers</Text>
+            </View>
+            <View style={[styles.statCard, dynamicStyles.statCard]}>
+              <Ionicons name="person-add" size={20} color="#20D5EC" />
+              <Text style={[styles.statCardNumber, dynamicStyles.statCardNumber]}>{userData.following}</Text>
+              <Text style={[styles.statCardLabel, dynamicStyles.statCardLabel]}>Following</Text>
+            </View>
+            <View style={[styles.statCard, dynamicStyles.statCard]}>
+              <Ionicons name="heart" size={20} color="#20D5EC" />
+              <Text style={[styles.statCardNumber, dynamicStyles.statCardNumber]}>{userData.likes}</Text>
+              <Text style={[styles.statCardLabel, dynamicStyles.statCardLabel]}>Likes</Text>
+            </View>
           </View>
 
-          <View style={styles.actionButtons}>
-            <Pressable 
-              style={styles.editButton}
-              onPress={() => router.push('/edit-profile')}
-            >
-              <Text style={styles.editButtonText}>Edit Profile</Text>
-            </Pressable>
+          {/* Bio Section */}
+          <View style={styles.bioSection}>
+            <Text style={[styles.bio, dynamicStyles.bio]}>{userData.bio}</Text>
           </View>
 
-          <ScrollView 
-            horizontal 
-            showsHorizontalScrollIndicator={false}
-            style={styles.highlightsContainer}
+          {/* Edit Profile Button */}
+          <Pressable 
+            style={styles.editButton}
+            onPress={() => router.push('/edit-profile')}
           >
-            <Pressable style={styles.highlightItem}>
-              <View style={styles.newHighlight}>
-                <Ionicons name="add" size={24} color="#000" />
-              </View>
-              <Text style={styles.highlightLabel}>New</Text>
-            </Pressable>
-            {[1, 2, 3, 4].map((item) => (
-              <Pressable key={item} style={styles.highlightItem}>
-                <View style={styles.highlightCircle}>
-                  <Image 
-                    source={{ uri: `https://picsum.photos/100/100?random=highlight${item}` }}
-                    style={styles.highlightImage}
-                  />
-                </View>
-                <Text style={styles.highlightLabel}>Trip {item}</Text>
-              </Pressable>
-            ))}
-          </ScrollView>
+            <Ionicons name="create-outline" size={18} color="#fff" />
+            <Text style={styles.editButtonText}>Edit Profile</Text>
+          </Pressable>
         </View>
 
-        <View style={styles.tabContainer}>
+        {/* Tab Navigation */}
+        <View style={[styles.tabContainer, dynamicStyles.tabContainer]}>
           {tabs.map((tab) => (
             <Pressable
               key={tab.id}
@@ -341,17 +357,84 @@ export default function ProfileScreen() {
               <Ionicons 
                 name={activeTab === tab.id ? tab.activeIcon as any : tab.icon as any} 
                 size={24} 
-                color={activeTab === tab.id ? '#000' : '#666'} 
+                color={activeTab === tab.id ? '#20D5EC' : (isDark ? '#666' : '#999')} 
               />
               {activeTab === tab.id && <View style={styles.tabIndicator} />}
             </Pressable>
           ))}
         </View>
 
+        {/* Content Area */}
         <View style={styles.contentArea}>
           {renderContent()}
         </View>
       </ScrollView>
+
+      {/* Menu Modal */}
+      <Modal
+        visible={showMenuModal}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setShowMenuModal(false)}
+      >
+        <Pressable 
+          style={styles.menuModalOverlay}
+          onPress={() => setShowMenuModal(false)}
+        >
+          <Pressable style={[styles.menuModal, dynamicStyles.menuModal]} onPress={(e) => e.stopPropagation()}>
+            <Pressable 
+              style={styles.menuItem}
+              onPress={() => {
+                setShowMenuModal(false);
+                router.push({ pathname: '/balance' as any });
+              }}
+            >
+              <Ionicons name="wallet-outline" size={22} color={isDark ? '#fff' : '#000'} />
+              <Text style={[styles.menuItemText, dynamicStyles.menuItemText]}>Balance</Text>
+            </Pressable>
+            <Pressable 
+              style={styles.menuItem}
+              onPress={() => {
+                setShowMenuModal(false);
+                router.push({ pathname: '/settings' as any });
+              }}
+            >
+              <Ionicons name="settings-outline" size={22} color={isDark ? '#fff' : '#000'} />
+              <Text style={[styles.menuItemText, dynamicStyles.menuItemText]}>Settings</Text>
+            </Pressable>
+            <Pressable 
+              style={styles.menuItem}
+              onPress={() => {
+                setShowMenuModal(false);
+                router.push({ pathname: '/privacy' as any });
+              }}
+            >
+              <Ionicons name="lock-closed-outline" size={22} color={isDark ? '#fff' : '#000'} />
+              <Text style={[styles.menuItemText, dynamicStyles.menuItemText]}>Privacy</Text>
+            </Pressable>
+            <Pressable 
+              style={styles.menuItem}
+              onPress={() => {
+                setShowMenuModal(false);
+                router.push({ pathname: '/help-center' as any });
+              }}
+            >
+              <Ionicons name="help-circle-outline" size={22} color={isDark ? '#fff' : '#000'} />
+              <Text style={[styles.menuItemText, dynamicStyles.menuItemText]}>Help Center</Text>
+            </Pressable>
+            <Pressable 
+              style={styles.menuItem}
+              onPress={() => {
+                setShowMenuModal(false);
+                // Navigate to activity center - to be implemented
+              }}
+            >
+              <Ionicons name="time-outline" size={22} color={isDark ? '#fff' : '#000'} />
+              <Text style={[styles.menuItemText, dynamicStyles.menuItemText]}>Activity Center</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       <Modal
         visible={fullScreenIndex !== null}
@@ -397,25 +480,25 @@ const styles = StyleSheet.create({
     backgroundColor: '#fff',
   },
   header: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f0f0f0',
   },
   headerTop: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  backButton: {
-    padding: 4,
-  },
   userHeader: {
     flexDirection: 'row',
     alignItems: 'center',
   },
-  username: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    marginRight: 4,
+  headerUsername: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#000',
+    marginRight: 6,
   },
   verificationBadge: {
     marginLeft: 2,
@@ -424,153 +507,108 @@ const styles = StyleSheet.create({
     padding: 4,
   },
   profileSection: {
-    paddingHorizontal: 16,
-    paddingTop: 8,
+    paddingHorizontal: 20,
+    paddingTop: 24,
+    alignItems: 'center',
   },
-  profileHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
+  profileImageWrapper: {
+    marginBottom: 16,
   },
   profileImageContainer: {
     position: 'relative',
+    alignSelf: 'center',
   },
   profileImage: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    borderWidth: 2,
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    borderWidth: 3,
     borderColor: '#20D5EC',
   },
-  privateBadge: {
-    position: 'absolute',
-    bottom: 0,
-    right: 0,
-    backgroundColor: '#20D5EC',
-    borderRadius: 8,
-    padding: 2,
-  },
-  statsContainer: {
-    flexDirection: 'row',
-    flex: 1,
-    justifyContent: 'space-around',
-    marginLeft: 20,
-  },
-  statItem: {
-    alignItems: 'center',
-  },
-  statNumber: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#000',
-  },
-  statLabel: {
-    fontSize: 12,
-    color: '#666',
-    marginTop: 4,
-  },
-  userInfo: {
-    marginTop: 16,
-  },
   displayName: {
-    fontSize: 16,
-    fontWeight: 'bold',
+    fontSize: 22,
+    fontWeight: '700',
     color: '#000',
+    marginBottom: 20,
+    textAlign: 'center',
+  },
+  statsCardsContainer: {
+    flexDirection: 'row',
+    width: '100%',
+    justifyContent: 'space-between',
+    marginBottom: 24,
+    gap: 8,
+  },
+  statCard: {
+    flex: 1,
+    backgroundColor: '#f8f9fa',
+    borderRadius: 12,
+    padding: 16,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#e9ecef',
+  },
+  statCardNumber: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#000',
+    marginTop: 8,
     marginBottom: 4,
+  },
+  statCardLabel: {
+    fontSize: 11,
+    color: '#666',
+    fontWeight: '500',
+  },
+  bioSection: {
+    width: '100%',
+    marginBottom: 20,
+    paddingHorizontal: 4,
   },
   bio: {
     fontSize: 14,
     color: '#333',
-    lineHeight: 18,
-  },
-  actionButtons: {
-    flexDirection: 'row',
-    marginTop: 16,
-    gap: 8,
+    lineHeight: 20,
+    textAlign: 'center',
   },
   editButton: {
-    flex: 1,
+    width: '100%',
     backgroundColor: '#20D5EC',
-    paddingVertical: 8,
-    borderRadius: 4,
+    paddingVertical: 12,
+    borderRadius: 8,
     alignItems: 'center',
-  },
-  followingButton: {
-    backgroundColor: 'transparent',
-    borderWidth: 1,
-    borderColor: '#ccc',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: 8,
   },
   editButtonText: {
     color: '#fff',
     fontWeight: '600',
-    fontSize: 14,
-  },
-  followingButtonText: {
-    color: '#000',
-  },
-  highlightsContainer: {
-    marginTop: 20,
-    flexDirection: 'row',
-  },
-  highlightItem: {
-    alignItems: 'center',
-    marginRight: 16,
-  },
-  newHighlight: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: '#f8f8f8',
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#eee',
-  },
-  highlightCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    borderWidth: 2,
-    borderColor: '#20D5EC',
-    padding: 2,
-  },
-  highlightImage: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 30,
-  },
-  highlightLabel: {
-    fontSize: 12,
-    color: '#666',
-    marginTop: 4,
+    fontSize: 15,
   },
   tabContainer: {
     flexDirection: 'row',
-    marginTop: 20,
+    marginTop: 24,
+    paddingHorizontal: 20,
     borderBottomWidth: 1,
     borderBottomColor: '#f0f0f0',
+    backgroundColor: '#fff',
   },
   tab: {
     flex: 1,
     alignItems: 'center',
-    paddingVertical: 12,
+    paddingVertical: 16,
+    position: 'relative',
   },
   activeTab: {
-  },
-  tabText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#666',
-  },
-  activeTabText: {
-    color: '#000',
   },
   tabIndicator: {
     position: 'absolute',
     bottom: -1,
-    width: '50%',
-    height: 2,
-    backgroundColor: '#000',
+    width: '60%',
+    height: 3,
+    backgroundColor: '#20D5EC',
+    borderRadius: 2,
   },
   contentArea: {
     flex: 1,
@@ -579,13 +617,15 @@ const styles = StyleSheet.create({
   videoGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    padding: 1,
+    padding: 2,
+    gap: 2,
   },
   videoItem: {
-    width: (width - 2) / 3,
+    width: (width - 8) / 3,
     aspectRatio: 9/16,
-    padding: 1,
     position: 'relative',
+    borderRadius: 4,
+    overflow: 'hidden',
   },
   videoThumbnail: {
     width: '100%',
@@ -735,5 +775,39 @@ const styles = StyleSheet.create({
     textShadowColor: 'rgba(0,0,0,0.8)',
     textShadowOffset: { width: 1, height: 1 },
     textShadowRadius: 2,
+  },
+  menuModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'flex-start',
+    alignItems: 'flex-end',
+    paddingTop: Platform.OS === 'ios' ? 60 : 40,
+    paddingRight: 16,
+  },
+  menuModal: {
+    backgroundColor: '#fff',
+    borderRadius: 12,
+    paddingVertical: 8,
+    minWidth: 200,
+    shadowColor: '#000',
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.25,
+    shadowRadius: 3.84,
+    elevation: 5,
+  },
+  menuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+    gap: 12,
+  },
+  menuItemText: {
+    fontSize: 16,
+    color: '#000',
+    fontWeight: '500',
   },
 });

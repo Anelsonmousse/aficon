@@ -4,7 +4,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { useRouter } from 'expo-router';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Dimensions, FlatList, GestureResponderEvent, Image, Platform, Pressable, StyleSheet, Text, TouchableWithoutFeedback, View } from 'react-native';
+import { ActivityIndicator, Dimensions, FlatList, GestureResponderEvent, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableWithoutFeedback, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import SignUp from '../auth/sign_up';
 import SignInModal from '../auth/siign_in_modal';
@@ -194,6 +194,10 @@ export default function HomeScreen() {
     const [position, setPosition] = useState(0);
     const [duration, setDuration] = useState(0);
     const [isCaptionExpanded, setIsCaptionExpanded] = useState(false);
+    const [isLiked, setIsLiked] = useState(false);
+    const [isBookmarked, setIsBookmarked] = useState(false);
+    const [showCommentModal, setShowCommentModal] = useState(false);
+    const [commentText, setCommentText] = useState('');
     const hideSeekBarTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
     const playTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const playerRef = useRef<any>(null);
@@ -343,6 +347,18 @@ export default function HomeScreen() {
       touchStartX.current = e.nativeEvent.pageX;
     };
 
+    const handleLike = () => {
+      setIsLiked(!isLiked);
+    };
+
+    const handleBookmark = () => {
+      setIsBookmarked(!isBookmarked);
+    };
+
+    const handleComment = () => {
+      setShowCommentModal(true);
+    };
+
     const handleTouchEnd = (e: GestureResponderEvent) => {
       if (touchStartX.current !== null) {
         const touchEndX = e.nativeEvent.pageX;
@@ -421,18 +437,26 @@ export default function HomeScreen() {
                 <Text style={styles.actionCount}>Vote</Text>
               </Pressable>
 
-              <Pressable style={styles.actionButton}>
-                <Ionicons name="heart" size={Platform.OS === 'android' ? 28 : 32} color="#fff" />
+              <Pressable style={styles.actionButton} onPress={handleLike}>
+                <Ionicons 
+                  name={isLiked ? "heart" : "heart-outline"} 
+                  size={Platform.OS === 'android' ? 28 : 32} 
+                  color={isLiked ? "#ff0000" : "#fff"} 
+                />
                 <Text style={styles.actionCount}>{item.likes}</Text>
               </Pressable>
 
-              <Pressable style={styles.actionButton}>
+              <Pressable style={styles.actionButton} onPress={handleComment}>
                 <Ionicons name="chatbubble" size={Platform.OS === 'android' ? 24 : 28} color="#fff" />
                 <Text style={styles.actionCount}>{item.comments}</Text>
               </Pressable>
 
-              <Pressable style={styles.actionButton}>
-                <FontAwesome name="bookmark" size={Platform.OS === 'android' ? 24 : 28} color="#fff" />
+              <Pressable style={styles.actionButton} onPress={handleBookmark}>
+                <FontAwesome 
+                  name="bookmark" 
+                  size={Platform.OS === 'android' ? 24 : 28} 
+                  color={isBookmarked ? "#FFD700" : "#fff"} 
+                />
                 <Text style={styles.actionCount}>{item.saves}</Text>
               </Pressable>
 
@@ -488,6 +512,195 @@ export default function HomeScreen() {
         </View>
         </View>
       </TouchableWithoutFeedback>
+
+      {/* Comment Modal */}
+      <Modal
+        visible={showCommentModal}
+        animationType="slide"
+        transparent={true}
+        onRequestClose={() => setShowCommentModal(false)}
+      >
+        <KeyboardAvoidingView 
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalOverlay}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
+        >
+          <Pressable 
+            style={styles.modalBackdrop} 
+            onPress={() => setShowCommentModal(false)}
+          />
+          <View style={styles.commentModalContainer}>
+            <View style={styles.commentModalHeader}>
+              <Text style={styles.commentModalTitle}>Comments</Text>
+              <Pressable onPress={() => setShowCommentModal(false)}>
+                <Ionicons name="close" size={24} color="#000" />
+              </Pressable>
+            </View>
+            
+            <ScrollView style={styles.commentsList} showsVerticalScrollIndicator={false}>
+              {/* Dummy Comments */}
+              <View style={styles.commentItem}>
+                <Image 
+                  source={require('../../assets/images/User.png')} 
+                  style={styles.commentAvatar}
+                />
+                <View style={styles.commentContent}>
+                  <Text style={styles.commentUsername}>@user123</Text>
+                  <Text style={styles.commentText}>This is amazing! 🔥</Text>
+                  <Text style={styles.commentTime}>2h ago</Text>
+                  <Pressable style={styles.replyButton}>
+                    <Text style={styles.replyText}>Reply</Text>
+                  </Pressable>
+                  
+                  {/* Replies */}
+                  <View style={styles.repliesContainer}>
+                    <View style={styles.replyItem}>
+                      <Image 
+                        source={require('../../assets/images/User.png')} 
+                        style={styles.replyAvatar}
+                      />
+                      <View style={styles.replyContent}>
+                        <Text style={styles.replyUsername}>@reply_user1</Text>
+                        <Text style={styles.replyCommentText}>Totally agree! 🔥🔥</Text>
+                        <Text style={styles.replyTime}>1h ago</Text>
+                      </View>
+                    </View>
+                    <View style={styles.replyItem}>
+                      <Image 
+                        source={require('../../assets/images/User.png')} 
+                        style={styles.replyAvatar}
+                      />
+                      <View style={styles.replyContent}>
+                        <Text style={styles.replyUsername}>@reply_user2</Text>
+                        <Text style={styles.replyCommentText}>Same here! This is incredible</Text>
+                        <Text style={styles.replyTime}>30m ago</Text>
+                      </View>
+                    </View>
+                  </View>
+                </View>
+              </View>
+
+              <View style={styles.commentItem}>
+                <Image 
+                  source={require('../../assets/images/User.png')} 
+                  style={styles.commentAvatar}
+                />
+                <View style={styles.commentContent}>
+                  <Text style={styles.commentUsername}>@dancer_pro</Text>
+                  <Text style={styles.commentText}>Love this content! Keep it up 💪</Text>
+                  <Text style={styles.commentTime}>5h ago</Text>
+                  <Pressable style={styles.replyButton}>
+                    <Text style={styles.replyText}>Reply</Text>
+                  </Pressable>
+                </View>
+              </View>
+
+              <View style={styles.commentItem}>
+                <Image 
+                  source={require('../../assets/images/User.png')} 
+                  style={styles.commentAvatar}
+                />
+                <View style={styles.commentContent}>
+                  <Text style={styles.commentUsername}>@creative_mind</Text>
+                  <Text style={styles.commentText}>So inspiring! ✨</Text>
+                  <Text style={styles.commentTime}>1d ago</Text>
+                  <Pressable style={styles.replyButton}>
+                    <Text style={styles.replyText}>Reply</Text>
+                  </Pressable>
+                  
+                  {/* Replies */}
+                  <View style={styles.repliesContainer}>
+                    <View style={styles.replyItem}>
+                      <Image 
+                        source={require('../../assets/images/User.png')} 
+                        style={styles.replyAvatar}
+                      />
+                      <View style={styles.replyContent}>
+                        <Text style={styles.replyUsername}>@fan_account</Text>
+                        <Text style={styles.replyCommentText}>Right? This made my day! ✨</Text>
+                        <Text style={styles.replyTime}>12h ago</Text>
+                      </View>
+                    </View>
+                  </View>
+                </View>
+              </View>
+
+              <View style={styles.commentItem}>
+                <Image 
+                  source={require('../../assets/images/User.png')} 
+                  style={styles.commentAvatar}
+                />
+                <View style={styles.commentContent}>
+                  <Text style={styles.commentUsername}>@tech_guru</Text>
+                  <Text style={styles.commentText}>Great work! This is exactly what I needed to see today.</Text>
+                  <Text style={styles.commentTime}>2d ago</Text>
+                  <Pressable style={styles.replyButton}>
+                    <Text style={styles.replyText}>Reply</Text>
+                  </Pressable>
+                  
+                  {/* Replies */}
+                  <View style={styles.repliesContainer}>
+                    <View style={styles.replyItem}>
+                      <Image 
+                        source={require('../../assets/images/User.png')} 
+                        style={styles.replyAvatar}
+                      />
+                      <View style={styles.replyContent}>
+                        <Text style={styles.replyUsername}>@tech_lover</Text>
+                        <Text style={styles.replyCommentText}>Couldn't agree more! This is exactly what I was thinking</Text>
+                        <Text style={styles.replyTime}>1d ago</Text>
+                      </View>
+                    </View>
+                    <View style={styles.replyItem}>
+                      <Image 
+                        source={require('../../assets/images/User.png')} 
+                        style={styles.replyAvatar}
+                      />
+                      <View style={styles.replyContent}>
+                        <Text style={styles.replyUsername}>@enthusiast</Text>
+                        <Text style={styles.replyCommentText}>Same here! Great perspective</Text>
+                        <Text style={styles.replyTime}>18h ago</Text>
+                      </View>
+                    </View>
+                    <View style={styles.replyItem}>
+                      <Image 
+                        source={require('../../assets/images/User.png')} 
+                        style={styles.replyAvatar}
+                      />
+                      <View style={styles.replyContent}>
+                        <Text style={styles.replyUsername}>@commenter</Text>
+                        <Text style={styles.replyCommentText}>Absolutely! 💯</Text>
+                        <Text style={styles.replyTime}>15h ago</Text>
+                      </View>
+                    </View>
+                  </View>
+                </View>
+              </View>
+            </ScrollView>
+
+            <View style={styles.commentInputContainer}>
+              <Image 
+                source={require('../../assets/images/User.png')} 
+                style={styles.inputAvatar}
+              />
+              <TextInput
+                style={styles.commentInput}
+                placeholder="Add a comment..."
+                placeholderTextColor="#999"
+                value={commentText}
+                onChangeText={setCommentText}
+                multiline
+              />
+              <Pressable 
+                style={[styles.sendButton, !commentText.trim() && styles.sendButtonDisabled]}
+                disabled={!commentText.trim()}
+              >
+                <Ionicons name="send" size={20} color={commentText.trim() ? "#20D5EC" : "#ccc"} />
+              </Pressable>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
       </View>
     );
   };
@@ -787,5 +1000,143 @@ const styles = StyleSheet.create({
     fontSize: 13,
     marginLeft: 4,
     fontWeight: '500',
+  },
+  modalOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  modalBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+  },
+  commentModalContainer: {
+    height: height * 0.7,
+    backgroundColor: '#fff',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    paddingTop: 20,
+    paddingHorizontal: 16,
+  },
+  commentModalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingBottom: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f0f0f0',
+  },
+  commentModalTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#000',
+  },
+  commentsList: {
+    flex: 1,
+    marginTop: 16,
+  },
+  commentItem: {
+    flexDirection: 'row',
+    marginBottom: 20,
+  },
+  commentAvatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    marginRight: 12,
+  },
+  commentContent: {
+    flex: 1,
+  },
+  commentUsername: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#000',
+    marginBottom: 4,
+  },
+  commentText: {
+    fontSize: 14,
+    color: '#333',
+    lineHeight: 20,
+    marginBottom: 4,
+  },
+  commentTime: {
+    fontSize: 12,
+    color: '#999',
+    marginBottom: 8,
+  },
+  replyButton: {
+    marginTop: 4,
+  },
+  replyText: {
+    fontSize: 12,
+    color: '#20D5EC',
+    fontWeight: '600',
+  },
+  commentInputContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#f0f0f0',
+    paddingTop: 12,
+  },
+  inputAvatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    marginRight: 12,
+  },
+  commentInput: {
+    flex: 1,
+    backgroundColor: '#f5f5f5',
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    fontSize: 14,
+    color: '#000',
+    maxHeight: 100,
+  },
+  sendButton: {
+    marginLeft: 8,
+    padding: 8,
+  },
+  sendButtonDisabled: {
+    opacity: 0.5,
+  },
+  repliesContainer: {
+    marginTop: 12,
+    marginLeft: 32,
+    paddingLeft: 12,
+    borderLeftWidth: 2,
+    borderLeftColor: '#e0e0e0',
+  },
+  replyItem: {
+    flexDirection: 'row',
+    marginBottom: 12,
+  },
+  replyAvatar: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    marginRight: 10,
+  },
+  replyContent: {
+    flex: 1,
+  },
+  replyUsername: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#000',
+    marginBottom: 2,
+  },
+  replyCommentText: {
+    fontSize: 13,
+    color: '#333',
+    lineHeight: 18,
+    marginBottom: 2,
+  },
+  replyTime: {
+    fontSize: 11,
+    color: '#999',
   },
 });

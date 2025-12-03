@@ -1,8 +1,8 @@
-import { View, StyleSheet, Pressable, Text, Image, ScrollView, Dimensions, FlatList } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons, MaterialIcons, FontAwesome, Feather, MaterialCommunityIcons } from '@expo/vector-icons';
-import { useState } from 'react';
+import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { Dimensions, FlatList, Image, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 const { width } = Dimensions.get('window');
 
@@ -68,6 +68,66 @@ const leaderboardData = {
       profilePic: 'https://picsum.photos/100/100?random=5',
       badge: null,
     },
+    {
+      id: '6',
+      rank: 6,
+      username: '@creator6',
+      displayName: 'Creator Six',
+      followers: '28.5M',
+      likes: '5.2B',
+      growth: '+650K',
+      isFollowing: false,
+      profilePic: 'https://picsum.photos/100/100?random=6',
+      badge: null,
+    },
+    {
+      id: '7',
+      rank: 7,
+      username: '@creator7',
+      displayName: 'Creator Seven',
+      followers: '25.3M',
+      likes: '4.8B',
+      growth: '+580K',
+      isFollowing: false,
+      profilePic: 'https://picsum.photos/100/100?random=7',
+      badge: null,
+    },
+    {
+      id: '8',
+      rank: 8,
+      username: '@creator8',
+      displayName: 'Creator Eight',
+      followers: '22.1M',
+      likes: '4.1B',
+      growth: '+520K',
+      isFollowing: true,
+      profilePic: 'https://picsum.photos/100/100?random=8',
+      badge: null,
+    },
+    {
+      id: '9',
+      rank: 9,
+      username: '@creator9',
+      displayName: 'Creator Nine',
+      followers: '19.8M',
+      likes: '3.7B',
+      growth: '+480K',
+      isFollowing: false,
+      profilePic: 'https://picsum.photos/100/100?random=9',
+      badge: null,
+    },
+    {
+      id: '10',
+      rank: 10,
+      username: '@creator10',
+      displayName: 'Creator Ten',
+      followers: '17.5M',
+      likes: '3.2B',
+      growth: '+420K',
+      isFollowing: false,
+      profilePic: 'https://picsum.photos/100/100?random=10',
+      badge: null,
+    },
   ],
   risingStars: [
     {
@@ -129,17 +189,47 @@ const leaderboardData = {
 };
 
 const timeFrames = ['Today', 'This Week', 'This Month', 'All Time'];
-const leaderboardTypes = ['Top Creators', 'Rising Stars', 'Categories'];
+const leaderboardTypes = ['Top Creators', 'Categories'];
 
 export default function LeaderboardScreen() {
   const [activeTimeFrame, setActiveTimeFrame] = useState('This Week');
   const [activeLeaderboardType, setActiveLeaderboardType] = useState('Top Creators');
   const [selectedCategory, setSelectedCategory] = useState(null);
+  const [timeLeft, setTimeLeft] = useState({ days: 0, hours: 0, minutes: 0, seconds: 0 });
+  const colorScheme = useColorScheme();
+  const isDark = colorScheme === 'dark';
 
+  const navigation = useNavigation();
 
-  const navigation = useNavigation()
+  // Set competition end date (7 days from now as example)
+  useEffect(() => {
+    const endDate = new Date();
+    endDate.setDate(endDate.getDate() + 7); // 7 days from now
+    endDate.setHours(23, 59, 59, 999); // End of day
 
-  const renderRankBadge = (rank, badgeType) => {
+    const updateTimer = () => {
+      const now = new Date().getTime();
+      const distance = endDate.getTime() - now;
+
+      if (distance > 0) {
+        setTimeLeft({
+          days: Math.floor(distance / (1000 * 60 * 60 * 24)),
+          hours: Math.floor((distance % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60)),
+          minutes: Math.floor((distance % (1000 * 60 * 60)) / (1000 * 60)),
+          seconds: Math.floor((distance % (1000 * 60)) / 1000),
+        });
+      } else {
+        setTimeLeft({ days: 0, hours: 0, minutes: 0, seconds: 0 });
+      }
+    };
+
+    updateTimer();
+    const interval = setInterval(updateTimer, 1000);
+
+    return () => clearInterval(interval);
+  }, []);
+
+  const renderRankBadge = (rank: number, badgeType: string | null) => {
     if (badgeType === 'top1') {
       return (
         <View style={[styles.rankBadge, styles.top1Badge]}>
@@ -173,25 +263,25 @@ export default function LeaderboardScreen() {
     }
   };
 
-  const renderCreatorItem = ({ item, index }) => (
-    <Pressable style={styles.creatorCard}>
+  const renderCreatorItem = ({ item, index }: { item: any, index: number }) => (
+    <Pressable style={[styles.creatorCard, { borderBottomColor: isDark ? '#333' : '#f0f0f0' }]}>
       <View style={styles.creatorLeft}>
         {renderRankBadge(item.rank, item.badge)}
         <Image source={{ uri: item.profilePic }} style={styles.creatorImage} />
         <View style={styles.creatorInfo}>
           <View style={styles.creatorHeader}>
-            <Text style={styles.creatorName}>{item.displayName}</Text>
+            <Text style={[styles.creatorName, dynamicStyles.creatorName]}>{item.displayName}</Text>
             {item.rank <= 3 && (
               <View style={styles.verifiedBadge}>
                 <Ionicons name="checkmark-circle" size={14} color="#20D5EC" />
               </View>
             )}
           </View>
-          <Text style={styles.creatorUsername}>{item.username}</Text>
+          <Text style={[styles.creatorUsername, dynamicStyles.creatorUsername]}>{item.username}</Text>
           <View style={styles.creatorStats}>
-            <Text style={styles.creatorStat}>{item.followers} followers</Text>
-            <Text style={styles.creatorStat}>•</Text>
-            <Text style={styles.creatorStat}>{item.likes} likes</Text>
+            <Text style={[styles.creatorStat, dynamicStyles.creatorStat]}>{item.followers} followers</Text>
+            <Text style={[styles.creatorStat, dynamicStyles.creatorStat]}>•</Text>
+            <Text style={[styles.creatorStat, dynamicStyles.creatorStat]}>{item.likes} likes</Text>
           </View>
           <View style={styles.growthContainer}>
             <Ionicons name="trending-up" size={12} color="#4CAF50" />
@@ -222,56 +312,88 @@ export default function LeaderboardScreen() {
           key={category.id}
           style={[
             styles.categoryCard,
+            { backgroundColor: isDark ? '#1a1a1a' : '#f8f8f8', borderColor: isDark ? '#333' : '#f0f0f0' },
             selectedCategory === category.id && styles.selectedCategoryCard
           ]}
-          onPress={() => setSelectedCategory(category.id)}
+          onPress={() => setSelectedCategory(category.id as any)}
         >
           <Text style={styles.categoryIcon}>{category.icon}</Text>
-          <Text style={styles.categoryName}>{category.name}</Text>
-          <Text style={styles.categoryCount}>245 creators</Text>
+          <Text style={[styles.categoryName, dynamicStyles.categoryName]}>{category.name}</Text>
+          <Text style={[styles.categoryCount, dynamicStyles.categoryCount]}>245 creators</Text>
         </Pressable>
       ))}
     </View>
   );
 
-  const renderMyRankCard = () => (
-    <View style={styles.myRankCard}>
-      <View style={styles.myRankHeader}>
-        <Text style={styles.myRankTitle}>Your Rank</Text>
-        <Text style={styles.myRankNumber}>#{leaderboardData.myRank.rank.toLocaleString()}</Text>
-      </View>
-      <View style={styles.myRankContent}>
-        <Image source={{ uri: leaderboardData.myRank.profilePic }} style={styles.myRankImage} />
-        <View style={styles.myRankInfo}>
-          <Text style={styles.myRankName}>{leaderboardData.myRank.displayName}</Text>
-          <Text style={styles.myRankUsername}>{leaderboardData.myRank.username}</Text>
-          <View style={styles.myRankStats}>
-            <Text style={styles.myRankStat}>{leaderboardData.myRank.followers} followers</Text>
-            <Text style={styles.myRankStat}>•</Text>
-            <Text style={styles.myRankStat}>{leaderboardData.myRank.likes} likes</Text>
-          </View>
+
+  const renderCountdownTimer = () => (
+    <View style={styles.countdownContainer}>
+      <Text style={styles.countdownTitle}>Competition Ends In</Text>
+      <View style={styles.countdownRow}>
+        <View style={styles.countdownItem}>
+          <Text style={styles.countdownValue}>{timeLeft.days.toString().padStart(2, '0')}</Text>
+          <Text style={styles.countdownLabel}>Days</Text>
         </View>
-        <View style={styles.myRankGrowth}>
-          <Ionicons name="trending-up" size={16} color="#4CAF50" />
-          <Text style={styles.myRankGrowthText}>{leaderboardData.myRank.growth}</Text>
+        <Text style={styles.countdownSeparator}>:</Text>
+        <View style={styles.countdownItem}>
+          <Text style={styles.countdownValue}>{timeLeft.hours.toString().padStart(2, '0')}</Text>
+          <Text style={styles.countdownLabel}>Hours</Text>
+        </View>
+        <Text style={styles.countdownSeparator}>:</Text>
+        <View style={styles.countdownItem}>
+          <Text style={styles.countdownValue}>{timeLeft.minutes.toString().padStart(2, '0')}</Text>
+          <Text style={styles.countdownLabel}>Mins</Text>
+        </View>
+        <Text style={styles.countdownSeparator}>:</Text>
+        <View style={styles.countdownItem}>
+          <Text style={styles.countdownValue}>{timeLeft.seconds.toString().padStart(2, '0')}</Text>
+          <Text style={styles.countdownLabel}>Secs</Text>
         </View>
       </View>
     </View>
   );
 
+  const dynamicStyles = {
+    safeArea: { backgroundColor: isDark ? '#000' : '#fff' },
+    container: { backgroundColor: isDark ? '#000' : '#fff' },
+    headerTitle: { color: isDark ? '#fff' : '#000' },
+    timeFrameText: { color: isDark ? '#999' : '#666' },
+    activeTimeFrameText: { color: '#fff' },
+    leaderboardTypeText: { color: isDark ? '#999' : '#666' },
+    activeLeaderboardTypeText: { color: isDark ? '#fff' : '#000' },
+    typeIndicator: { backgroundColor: isDark ? '#fff' : '#000' },
+    myRankCard: { backgroundColor: isDark ? '#1a1a1a' : '#f8f8f8', borderColor: isDark ? '#333' : '#e0e0e0' },
+    myRankTitle: { color: isDark ? '#fff' : '#000' },
+    myRankName: { color: isDark ? '#fff' : '#000' },
+    myRankUsername: { color: isDark ? '#999' : '#666' },
+    myRankStat: { color: isDark ? '#999' : '#666' },
+    sectionTitle: { color: isDark ? '#fff' : '#000' },
+    podiumName: { color: isDark ? '#fff' : '#000' },
+    podiumStats: { color: isDark ? '#999' : '#666' },
+    listSectionTitle: { color: isDark ? '#fff' : '#000' },
+    creatorName: { color: isDark ? '#fff' : '#000' },
+    creatorUsername: { color: isDark ? '#999' : '#666' },
+    creatorStat: { color: isDark ? '#999' : '#666' },
+    categoryName: { color: isDark ? '#fff' : '#000' },
+    categoryCount: { color: isDark ? '#999' : '#666' },
+    infoText: { color: isDark ? '#999' : '#666' },
+  };
+
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
+    <SafeAreaView style={[styles.safeArea, dynamicStyles.safeArea]}>
+      <ScrollView style={[styles.container, dynamicStyles.container]} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <View style={styles.headerTop}>
             <Pressable onPress={()=>(navigation.goBack())} style={styles.backButton}>
-              <Ionicons name="chevron-back" size={24} color="#000" />
+              <Ionicons name="chevron-back" size={24} color={isDark ? '#fff' : '#000'} />
             </Pressable>
-            <Text style={styles.headerTitle}>Leaderboard</Text>
+            <Text style={[styles.headerTitle, dynamicStyles.headerTitle]}>Leaderboard</Text>
             <Pressable style={styles.infoButton}>
-              <Ionicons name="information-circle-outline" size={24} color="#000" />
+              <Ionicons name="information-circle-outline" size={24} color={isDark ? '#fff' : '#000'} />
             </Pressable>
           </View>
+          
+          {renderCountdownTimer()}
           
           <ScrollView 
             horizontal 
@@ -289,7 +411,8 @@ export default function LeaderboardScreen() {
               >
                 <Text style={[
                   styles.timeFrameText,
-                  activeTimeFrame === timeFrame && styles.activeTimeFrameText
+                  dynamicStyles.timeFrameText,
+                  activeTimeFrame === timeFrame && [styles.activeTimeFrameText, dynamicStyles.activeTimeFrameText]
                 ]}>
                   {timeFrame}
                 </Text>
@@ -297,7 +420,7 @@ export default function LeaderboardScreen() {
             ))}
           </ScrollView>
 
-          <View style={styles.leaderboardTypeContainer}>
+          <View style={[styles.leaderboardTypeContainer, { borderBottomColor: isDark ? '#333' : '#f0f0f0' }]}>
             {leaderboardTypes.map((type) => (
               <Pressable
                 key={type}
@@ -309,95 +432,117 @@ export default function LeaderboardScreen() {
               >
                 <Text style={[
                   styles.leaderboardTypeText,
-                  activeLeaderboardType === type && styles.activeLeaderboardTypeText
+                  dynamicStyles.leaderboardTypeText,
+                  activeLeaderboardType === type && dynamicStyles.activeLeaderboardTypeText
                 ]}>
                   {type}
                 </Text>
                 {activeLeaderboardType === type && (
-                  <View style={styles.typeIndicator} />
+                  <View style={[styles.typeIndicator, dynamicStyles.typeIndicator]} />
                 )}
               </Pressable>
             ))}
           </View>
         </View>
 
-        {renderMyRankCard()}
-
-        {activeLeaderboardType === 'Top Creators' && (
-          <View style={styles.podiumContainer}>
-            <Text style={styles.sectionTitle}>Top Creators This Week</Text>
-            <View style={styles.podium}>
-              <View style={[styles.podiumItem, styles.podiumSecond]}>
-                <View style={styles.podiumBadge}>
-                  <Text style={styles.podiumRank}>2</Text>
-                </View>
-                <Image 
-                  source={{ uri: leaderboardData.topCreators[1].profilePic }} 
-                  style={styles.podiumImage}
-                />
-                <Text style={styles.podiumName}>Khaby</Text>
-                <Text style={styles.podiumStats}>42.8M</Text>
-              </View>
-
-              <View style={[styles.podiumItem, styles.podiumFirst]}>
-                <View style={styles.podiumBadge}>
-                  <Ionicons name="crown" size={20} color="#FFD700" />
-                </View>
-                <Image 
-                  source={{ uri: leaderboardData.topCreators[0].profilePic }} 
-                  style={styles.podiumImage}
-                />
-                <Text style={styles.podiumName}>Charli</Text>
-                <Text style={styles.podiumStats}>58.2M</Text>
-              </View>
-
-              <View style={[styles.podiumItem, styles.podiumThird]}>
-                <View style={styles.podiumBadge}>
-                  <Text style={styles.podiumRank}>3</Text>
-                </View>
-                <Image 
-                  source={{ uri: leaderboardData.topCreators[2].profilePic }} 
-                  style={styles.podiumImage}
-                />
-                <Text style={styles.podiumName}>Bella</Text>
-                <Text style={styles.podiumStats}>38.5M</Text>
+        <View style={[styles.myRankCard, dynamicStyles.myRankCard]}>
+          <View style={styles.myRankHeader}>
+            <Text style={[styles.myRankTitle, dynamicStyles.myRankTitle]}>Your Rank</Text>
+            <Text style={styles.myRankNumber}>#{leaderboardData.myRank.rank.toLocaleString()}</Text>
+          </View>
+          <View style={styles.myRankContent}>
+            <Image source={{ uri: leaderboardData.myRank.profilePic }} style={styles.myRankImage} />
+            <View style={styles.myRankInfo}>
+              <Text style={[styles.myRankName, dynamicStyles.myRankName]}>{leaderboardData.myRank.displayName}</Text>
+              <Text style={[styles.myRankUsername, dynamicStyles.myRankUsername]}>{leaderboardData.myRank.username}</Text>
+              <View style={styles.myRankStats}>
+                <Text style={[styles.myRankStat, dynamicStyles.myRankStat]}>{leaderboardData.myRank.followers} followers</Text>
+                <Text style={[styles.myRankStat, dynamicStyles.myRankStat]}>•</Text>
+                <Text style={[styles.myRankStat, dynamicStyles.myRankStat]}>{leaderboardData.myRank.likes} likes</Text>
               </View>
             </View>
+            <View style={styles.myRankGrowth}>
+              <Ionicons name="trending-up" size={16} color="#4CAF50" />
+              <Text style={styles.myRankGrowthText}>{leaderboardData.myRank.growth}</Text>
+            </View>
           </View>
+        </View>
+
+        {activeLeaderboardType === 'Top Creators' && (
+          <>
+            <View style={styles.podiumContainer}>
+              <Text style={[styles.sectionTitle, dynamicStyles.sectionTitle]}>Top Creators This Week</Text>
+              <View style={styles.podium}>
+                <View style={styles.podiumColumn}>
+                  <View style={[styles.podiumItem, styles.podiumSecond]}>
+                    <View style={styles.podiumBadge}>
+                      <Text style={styles.podiumRank}>2</Text>
+                    </View>
+                    <Image 
+                      source={{ uri: leaderboardData.topCreators[1].profilePic }} 
+                      style={styles.podiumImage}
+                    />
+                  </View>
+                  <Text style={[styles.podiumName, dynamicStyles.podiumName]}>Khaby</Text>
+                  <Text style={[styles.podiumStats, dynamicStyles.podiumStats]}>42.8M</Text>
+                </View>
+
+                <View style={styles.podiumColumn}>
+                  <View style={[styles.podiumItem, styles.podiumFirst]}>
+                    <View style={styles.podiumBadge}>
+                      <Ionicons name="trophy" size={24} color="#FFD700" />
+                    </View>
+                    <Image 
+                      source={{ uri: leaderboardData.topCreators[0].profilePic }} 
+                      style={styles.podiumImage}
+                    />
+                  </View>
+                  <Text style={[styles.podiumName, dynamicStyles.podiumName]}>Charli</Text>
+                  <Text style={[styles.podiumStats, dynamicStyles.podiumStats]}>58.2M</Text>
+                </View>
+
+                <View style={styles.podiumColumn}>
+                  <View style={[styles.podiumItem, styles.podiumThird]}>
+                    <View style={styles.podiumBadge}>
+                      <Text style={styles.podiumRank}>3</Text>
+                    </View>
+                    <Image 
+                      source={{ uri: leaderboardData.topCreators[2].profilePic }} 
+                      style={styles.podiumImage}
+                    />
+                  </View>
+                  <Text style={[styles.podiumName, dynamicStyles.podiumName]}>Bella</Text>
+                  <Text style={[styles.podiumStats, dynamicStyles.podiumStats]}>38.5M</Text>
+                </View>
+              </View>
+            </View>
+            
+            {/* List for ranks 4-10 */}
+            <View style={styles.listSection}>
+              <Text style={[styles.listSectionTitle, dynamicStyles.listSectionTitle]}>4th - 10th Place</Text>
+              <FlatList
+                data={leaderboardData.topCreators.slice(3)}
+                renderItem={renderCreatorItem}
+                keyExtractor={item => item.id}
+                scrollEnabled={false}
+                style={styles.creatorsList}
+              />
+            </View>
+          </>
         )}
 
         <View style={styles.contentArea}>
-          {activeLeaderboardType === 'Top Creators' && (
-            <FlatList
-              data={leaderboardData.topCreators}
-              renderItem={renderCreatorItem}
-              keyExtractor={item => item.id}
-              scrollEnabled={false}
-              style={styles.creatorsList}
-            />
-          )}
-
-          {activeLeaderboardType === 'Rising Stars' && (
-            <FlatList
-              data={leaderboardData.risingStars}
-              renderItem={renderCreatorItem}
-              keyExtractor={item => item.id}
-              scrollEnabled={false}
-              style={styles.creatorsList}
-            />
-          )}
-
           {activeLeaderboardType === 'Categories' && renderCategoryGrid()}
         </View>
 
-        <View style={styles.infoSection}>
+        <View style={[styles.infoSection, { backgroundColor: isDark ? '#1a1a1a' : '#f8f8f8' }]}>
           <View style={styles.infoItem}>
             <Ionicons name="trophy" size={20} color="#FFD700" />
-            <Text style={styles.infoText}>Based on engagement and growth</Text>
+            <Text style={[styles.infoText, dynamicStyles.infoText]}>Based on engagement and growth</Text>
           </View>
           <View style={styles.infoItem}>
-            <Ionicons name="refresh" size={20} color="#666" />
-            <Text style={styles.infoText}>Updated daily</Text>
+            <Ionicons name="refresh" size={20} color={isDark ? '#999' : '#666'} />
+            <Text style={[styles.infoText, dynamicStyles.infoText]}>Updated daily</Text>
           </View>
         </View>
       </ScrollView>
@@ -556,83 +701,140 @@ const styles = StyleSheet.create({
   },
   podiumContainer: {
     paddingHorizontal: 16,
-    marginBottom: 20,
+    marginBottom: 32,
+    marginTop: 8,
   },
   sectionTitle: {
     fontSize: 16,
     fontWeight: 'bold',
     color: '#000',
+    marginBottom: 20,
+  },
+  countdownContainer: {
+    backgroundColor: '#20D5EC',
+    paddingVertical: 24,
+    paddingHorizontal: 16,
+    alignItems: 'center',
     marginBottom: 16,
+  },
+  countdownTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#fff',
+    marginBottom: 16,
+  },
+  countdownRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  countdownItem: {
+    alignItems: 'center',
+    minWidth: 60,
+  },
+  countdownValue: {
+    fontSize: 32,
+    fontWeight: 'bold',
+    color: '#fff',
+    marginBottom: 4,
+  },
+  countdownLabel: {
+    fontSize: 12,
+    color: '#fff',
+    opacity: 0.9,
+    fontWeight: '500',
+  },
+  countdownSeparator: {
+    fontSize: 24,
+    fontWeight: 'bold',
+    color: '#fff',
+    marginHorizontal: 8,
+    marginTop: -16,
   },
   podium: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'flex-end',
-    height: 180,
+    marginBottom: 24,
+  },
+  podiumColumn: {
+    alignItems: 'center',
+    marginHorizontal: 6,
   },
   podiumItem: {
     alignItems: 'center',
-    padding: 12,
-    borderRadius: 12,
-    marginHorizontal: 4,
+    padding: 16,
+    borderRadius: 16,
+    justifyContent: 'flex-end',
   },
   podiumFirst: {
-    height: 140,
+    height: 210,
     backgroundColor: '#fff8e1',
-    borderWidth: 2,
+    borderWidth: 3,
     borderColor: '#FFD700',
-    order: 2,
+    justifyContent: 'flex-start',
   },
   podiumSecond: {
-    height: 120,
+    height: 190,
     backgroundColor: '#f5f5f5',
-    borderWidth: 2,
+    borderWidth: 3,
     borderColor: '#C0C0C0',
-    order: 1,
   },
   podiumThird: {
-    height: 100,
+    height: 170,
     backgroundColor: '#f3e5d8',
-    borderWidth: 2,
+    borderWidth: 3,
     borderColor: '#CD7F32',
-    order: 3,
   },
   podiumBadge: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: 'rgba(255,255,255,0.9)',
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 8,
+    marginBottom: 12,
   },
   podiumRank: {
-    fontSize: 14,
+    fontSize: 18,
     fontWeight: 'bold',
     color: '#000',
   },
   podiumImage: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    marginBottom: 8,
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    marginBottom: 6,
   },
   podiumName: {
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: 'bold',
     color: '#000',
-    marginBottom: 4,
+    marginBottom: 6,
+    marginTop: 6,
   },
   podiumStats: {
-    fontSize: 12,
+    fontSize: 14,
     color: '#666',
     fontWeight: '600',
+  },
+  listSection: {
+    paddingHorizontal: 16,
+    marginTop: 0,
+    paddingTop: 0,
+  },
+  listSectionTitle: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: '#000',
+    marginBottom: 16,
+    marginTop: 8,
   },
   contentArea: {
     flex: 1,
   },
   creatorsList: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 6,
   },
   creatorCard: {
     flexDirection: 'row',
