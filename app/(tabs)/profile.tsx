@@ -99,6 +99,7 @@ export default function ProfileScreen() {
   const [activeTab, setActiveTab] = useState('Videos');
   const [fullScreenIndex, setFullScreenIndex] = useState<number | null>(null);
   const [showMenuModal, setShowMenuModal] = useState(false);
+  const [showLogoutModal, setShowLogoutModal] = useState(false);
   const fullScreenFlatListRef = useRef<FlatList>(null);
 
   const openFullScreen = (index: number) => {
@@ -143,6 +144,16 @@ export default function ProfileScreen() {
       backgroundColor: isDark ? '#1a1a1a' : '#fff',
     },
     menuItemText: { color: isDark ? '#fff' : '#000' },
+    logoutModal: {
+      backgroundColor: isDark ? '#1a1a1a' : '#fff',
+    },
+    logoutModalTitle: { color: isDark ? '#fff' : '#000' },
+    logoutModalMessage: { color: isDark ? '#999' : '#666' },
+    logoutCancelButton: {
+      backgroundColor: isDark ? '#1a1a1a' : '#f8f9fa',
+      borderColor: isDark ? '#333' : '#e9ecef',
+    },
+    logoutCancelText: { color: isDark ? '#fff' : '#000' },
   };
 
   const renderVideoGrid = () => (
@@ -426,12 +437,83 @@ export default function ProfileScreen() {
               style={styles.menuItem}
               onPress={() => {
                 setShowMenuModal(false);
+                router.push({ pathname: '/become-sponsor' as any });
+              }}
+            >
+              <Ionicons name="megaphone-outline" size={22} color={isDark ? '#fff' : '#000'} />
+              <Text style={[styles.menuItemText, dynamicStyles.menuItemText]}>Become a Sponsor</Text>
+            </Pressable>
+            <Pressable 
+              style={styles.menuItem}
+              onPress={() => {
+                setShowMenuModal(false);
                 // Navigate to activity center - to be implemented
               }}
             >
               <Ionicons name="time-outline" size={22} color={isDark ? '#fff' : '#000'} />
               <Text style={[styles.menuItemText, dynamicStyles.menuItemText]}>Activity Center</Text>
             </Pressable>
+            
+            {/* Separator */}
+            <View style={[styles.menuSeparator, { borderTopColor: isDark ? '#333' : '#f0f0f0' }]} />
+            
+            {/* Logout Button */}
+            <Pressable 
+              style={styles.menuItem}
+              onPress={() => {
+                setShowMenuModal(false);
+                setShowLogoutModal(true);
+              }}
+            >
+              <Ionicons name="log-out-outline" size={22} color="#ff3b30" />
+              <Text style={[styles.menuItemText, styles.logoutText]}>Log Out</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Logout Confirmation Modal */}
+      <Modal
+        visible={showLogoutModal}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setShowLogoutModal(false)}
+      >
+        <Pressable 
+          style={styles.logoutModalOverlay}
+          onPress={() => setShowLogoutModal(false)}
+        >
+          <Pressable 
+            style={[styles.logoutModal, dynamicStyles.logoutModal]} 
+            onPress={(e) => e.stopPropagation()}
+          >
+            <View style={styles.logoutModalHeader}>
+              <Ionicons name="log-out-outline" size={32} color="#ff3b30" />
+              <Text style={[styles.logoutModalTitle, dynamicStyles.logoutModalTitle]}>Log Out</Text>
+              <Text style={[styles.logoutModalMessage, dynamicStyles.logoutModalMessage]}>
+                Are you sure you want to log out? You'll need to sign in again to access your account.
+              </Text>
+            </View>
+            
+            <View style={styles.logoutModalButtons}>
+              <Pressable
+                style={[styles.logoutModalButton, styles.logoutCancelButton, dynamicStyles.logoutCancelButton]}
+                onPress={() => setShowLogoutModal(false)}
+              >
+                <Text style={[styles.logoutModalButtonText, dynamicStyles.logoutCancelText]}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.logoutModalButton, styles.logoutConfirmButton]}
+                onPress={() => {
+                  setShowLogoutModal(false);
+                  // Handle logout logic here
+                  // For example: router.replace('/auth/sign_in');
+                  console.log('User logged out');
+                }}
+              >
+                <Text style={styles.logoutConfirmText}>Confirm</Text>
+              </Pressable>
+            </View>
           </Pressable>
         </Pressable>
       </Modal>
@@ -809,5 +891,69 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: '#000',
     fontWeight: '500',
+  },
+  menuSeparator: {
+    borderTopWidth: 1,
+    borderTopColor: '#f0f0f0',
+    marginVertical: 4,
+  },
+  logoutText: {
+    color: '#ff3b30',
+  },
+  logoutModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  logoutModal: {
+    backgroundColor: '#fff',
+    borderRadius: 16,
+    padding: 24,
+    width: '100%',
+    maxWidth: 400,
+  },
+  logoutModalHeader: {
+    alignItems: 'center',
+    marginBottom: 24,
+  },
+  logoutModalTitle: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: '#000',
+    marginTop: 12,
+    marginBottom: 8,
+  },
+  logoutModalMessage: {
+    fontSize: 14,
+    color: '#666',
+    textAlign: 'center',
+    lineHeight: 20,
+  },
+  logoutModalButtons: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  logoutModalButton: {
+    flex: 1,
+    paddingVertical: 14,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  logoutCancelButton: {
+    backgroundColor: '#f8f9fa',
+    borderWidth: 1,
+    borderColor: '#e9ecef',
+  },
+  logoutConfirmButton: {
+    backgroundColor: '#ff3b30',
+  },
+  logoutModalButtonText: {
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  logoutConfirmText: {
+    color: '#fff',
   },
 });

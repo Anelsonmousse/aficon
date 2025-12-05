@@ -23,6 +23,7 @@ export default function RootLayout() {
         <Stack.Screen name="settings" options={{ headerShown: false, presentation: 'card' }} />
         <Stack.Screen name="privacy" options={{ headerShown: false, presentation: 'card' }} />
         <Stack.Screen name="help-center" options={{ headerShown: false, presentation: 'card' }} />
+        <Stack.Screen name="become-sponsor" options={{ headerShown: false, presentation: 'card' }} />
         <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
       </Stack>
       <StatusBar style="auto" />

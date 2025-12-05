@@ -71,8 +71,6 @@ const profileVideos = [
 
 const tabs = [
   { id: 'Videos', icon: 'grid-outline', activeIcon: 'grid' },
-  { id: 'Liked', icon: 'heart-outline', activeIcon: 'heart' },
-  { id: 'Saved', icon: 'bookmark-outline', activeIcon: 'bookmark' },
   { id: 'Tagged', icon: 'pricetag-outline', activeIcon: 'pricetag' },
 ];
 
@@ -252,10 +250,6 @@ export default function UserProfileScreen() {
     switch (activeTab) {
       case 'Videos':
         return renderVideoGrid();
-      case 'Liked':
-        return renderLikedContent();
-      case 'Saved':
-        return renderSavedContent();
       case 'Tagged':
         return renderTaggedContent();
       default:

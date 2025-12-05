@@ -1,15 +1,18 @@
 import { useState, useRef, useEffect } from 'react';
-import { View, StyleSheet, Pressable, Text, Platform, ActivityIndicator } from 'react-native';
+import { View, StyleSheet, Pressable, Text, Platform, ActivityIndicator, Image, Modal, Dimensions } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { CameraView, CameraType, useCameraPermissions } from 'expo-camera';
 import { useRouter } from 'expo-router';
+
+const { width, height } = Dimensions.get('window');
 
 export default function CreateScreen() {
   const router = useRouter();
   const [facing, setFacing] = useState<CameraType>('back');
   const [isRecording, setIsRecording] = useState(false);
   const [isCameraReady, setIsCameraReady] = useState(false);
+  const [capturedPhoto, setCapturedPhoto] = useState<string | null>(null);
   const [permission, requestPermission] = useCameraPermissions();
   const cameraRef = useRef<CameraView>(null);
   const insets = useSafeAreaInsets();
@@ -92,10 +95,24 @@ export default function CreateScreen() {
         base64: false,
       });
       console.log('Photo taken:', photo);
-      // Handle the photo here (e.g., navigate to preview/edit screen)
+      if (photo?.uri) {
+        setCapturedPhoto(photo.uri);
+      }
     } catch (error) {
       console.error('Error taking picture:', error);
     }
+  };
+
+  const handleRetake = () => {
+    setCapturedPhoto(null);
+  };
+
+  const handleUsePhoto = () => {
+    // Handle using the photo (e.g., navigate to edit screen or save)
+    console.log('Using photo:', capturedPhoto);
+    // For now, just close the preview
+    setCapturedPhoto(null);
+    // You can add navigation or save logic here
   };
 
   const handleRecordPress = () => {
@@ -190,6 +207,42 @@ export default function CreateScreen() {
           </View>
         </View>
       </CameraView>
+
+      {/* Photo Preview Modal */}
+      <Modal
+        visible={capturedPhoto !== null}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={handleRetake}
+      >
+        <View style={styles.photoPreviewContainer}>
+          {capturedPhoto && (
+            <Image 
+              source={{ uri: capturedPhoto }} 
+              style={styles.photoPreview}
+              resizeMode="contain"
+            />
+          )}
+          
+          <View style={styles.photoPreviewControls}>
+            <Pressable
+              style={styles.photoPreviewButton}
+              onPress={handleRetake}
+            >
+              <Ionicons name="close-circle" size={40} color="#fff" />
+              <Text style={styles.photoPreviewButtonText}>Retake</Text>
+            </Pressable>
+            
+            <Pressable
+              style={[styles.photoPreviewButton, styles.usePhotoButton]}
+              onPress={handleUsePhoto}
+            >
+              <Ionicons name="checkmark-circle" size={40} color="#20D5EC" />
+              <Text style={[styles.photoPreviewButtonText, styles.usePhotoButtonText]}>Use Photo</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -289,5 +342,42 @@ const styles = StyleSheet.create({
   },
   recordButtonDisabled: {
     opacity: 0.5,
+  },
+  photoPreviewContainer: {
+    flex: 1,
+    backgroundColor: '#000',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  photoPreview: {
+    width: width,
+    height: height,
+  },
+  photoPreviewControls: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    alignItems: 'center',
+    paddingBottom: Platform.OS === 'ios' ? 40 : 20,
+    paddingTop: 20,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+  },
+  photoPreviewButton: {
+    alignItems: 'center',
+    gap: 8,
+  },
+  photoPreviewButtonText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  usePhotoButton: {
+    // Additional styling if needed
+  },
+  usePhotoButtonText: {
+    color: '#20D5EC',
   },
 });

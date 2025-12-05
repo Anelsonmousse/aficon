@@ -1,13 +1,27 @@
 // app/auth/username.tsx
-import { View, Text, StyleSheet, TouchableOpacity, TextInput } from 'react-native';
-import React, { useState } from 'react';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import React, { useState } from 'react';
+import { StyleSheet, Text, TextInput, TouchableOpacity, useColorScheme, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 export default function Username() {
   const router = useRouter();
+  const colorScheme = useColorScheme();
+  const isDark = colorScheme === 'dark';
   const [username, setUsername] = useState('');
+
+  const dynamicStyles = {
+    container: { backgroundColor: isDark ? '#000' : '#fff' },
+    header: { borderBottomColor: isDark ? '#333' : '#f0f0f0' },
+    title: { color: isDark ? '#fff' : '#000' },
+    subtitle: { color: isDark ? '#999' : '#c6c6c6ff' },
+    input: {
+      backgroundColor: isDark ? '#1a1a1a' : '#fff',
+      borderColor: isDark ? '#333' : '#ddd',
+      color: isDark ? '#fff' : '#000',
+    },
+  };
 
   const handleNext = () => {
     if (username.trim()) {
@@ -17,30 +31,26 @@ export default function Username() {
     }
   };
 
-  const handleSkip = () =>{
-    router.push('/');
-  }
-
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.header}>
-                
-                 <TouchableOpacity  style={styles.backButton} onPress={handleSkip}>
-                 <Text>Skip</Text>
-                </TouchableOpacity>
-                <TouchableOpacity onPress={()=>router.back()} style={styles.backButton}>
-                  <MaterialIcons name="help-outline" size={24} color="black" />
-                </TouchableOpacity>
-              </View>
+    <SafeAreaView style={[styles.container, dynamicStyles.container]} edges={['top']}>
+      <View style={[styles.header, dynamicStyles.header]}>
+        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
+          <MaterialIcons name="arrow-back" size={24} color={isDark ? '#fff' : '#000'} />
+        </TouchableOpacity>
+        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
+          <MaterialIcons name="help-outline" size={24} color={isDark ? '#fff' : '#000'} />
+        </TouchableOpacity>
+      </View>
       <View style={styles.content}>
-        <Text style={styles.title}>Create nickname</Text>
-        <Text style={styles.subtitle}>
-          This can be anything you like and can be changed later. if you skip this step, you will automatically be assigned a default nickname.
+        <Text style={[styles.title, dynamicStyles.title]}>Create nickname</Text>
+        <Text style={[styles.subtitle, dynamicStyles.subtitle]}>
+          This can be anything you like and can be changed later. If you skip this step, you will automatically be assigned a default nickname.
         </Text>
 
         <TextInput
-          style={styles.input}
-          placeholder="Add  your nickname"
+          style={[styles.input, dynamicStyles.input]}
+          placeholder="Add your nickname"
+          placeholderTextColor={isDark ? '#666' : '#999'}
           value={username}
           onChangeText={setUsername}
           autoCapitalize="none"
@@ -62,7 +72,7 @@ const styles = StyleSheet.create({
   },
   header: {
     paddingHorizontal: 16,
-     flexDirection: 'row',
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingTop: 10,
@@ -94,6 +104,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     fontSize: 16,
     marginBottom: 30,
+    backgroundColor: '#fff',
   },
   nextButton: {
     backgroundColor: '#20D5EC',

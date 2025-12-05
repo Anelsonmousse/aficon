@@ -1,4 +1,4 @@
-import { View, Text, StyleSheet, TouchableOpacity, Platform } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Platform, useColorScheme } from 'react-native';
 import React, { useState } from 'react';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -7,8 +7,22 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 
 export default function Birthday() {
   const router = useRouter();
+  const colorScheme = useColorScheme();
+  const isDark = colorScheme === 'dark';
   const [date, setDate] = useState(new Date(2000, 0, 1));
   const [showPicker, setShowPicker] = useState(false);
+
+  const dynamicStyles = {
+    container: { backgroundColor: isDark ? '#000' : '#fff' },
+    title: { color: isDark ? '#fff' : '#000' },
+    subtitle: { color: isDark ? '#999' : '#666' },
+    dateDisplay: {
+      backgroundColor: isDark ? '#1a1a1a' : '#f9f9f9',
+      borderColor: isDark ? '#333' : '#ddd',
+    },
+    dateText: { color: isDark ? '#fff' : '#000' },
+    cakeContainer: { backgroundColor: isDark ? '#1a1a1a' : '#fff0f5' },
+  };
 
   const handleDateChange = (event: any, selectedDate?: Date) => {
     if (Platform.OS === 'android') {
@@ -43,35 +57,35 @@ export default function Birthday() {
       return;
     }
 
-    router.push('/auth/create_password');
+    router.push('/auth/username');
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={[styles.container, dynamicStyles.container]} edges={['top']}>
       <View style={styles.header}>
         <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <MaterialIcons name="arrow-back" size={24} color="black" />
+          <MaterialIcons name="arrow-back" size={24} color={isDark ? '#fff' : '#000'} />
         </TouchableOpacity>
       </View>
 
       <View style={styles.content}>
         <View style={styles.titleContainer}>
-          <Text style={styles.title}>When's your birthday?</Text>
-          <View style={styles.cakeContainer}>
+          <Text style={[styles.title, dynamicStyles.title]}>When's your birthday?</Text>
+          <View style={[styles.cakeContainer, dynamicStyles.cakeContainer]}>
             <Text style={styles.cakeEmoji}>🎂</Text>
           </View>
         </View>
         
-        <Text style={styles.subtitle}>
+        <Text style={[styles.subtitle, dynamicStyles.subtitle]}>
           Your birthday won't be shown publicly
         </Text>
 
         <TouchableOpacity 
-          style={styles.dateDisplay}
+          style={[styles.dateDisplay, dynamicStyles.dateDisplay]}
           onPress={() => setShowPicker(true)}
         >
-          <Text style={styles.dateText}>{formatDate(date)}</Text>
-          <MaterialIcons name="arrow-drop-down" size={24} color="#666" />
+          <Text style={[styles.dateText, dynamicStyles.dateText]}>{formatDate(date)}</Text>
+          <MaterialIcons name="arrow-drop-down" size={24} color={isDark ? '#999' : '#666'} />
         </TouchableOpacity>
 
         {(showPicker || Platform.OS === 'ios') && (
@@ -83,8 +97,9 @@ export default function Birthday() {
               onChange={handleDateChange}
               maximumDate={new Date()}
               minimumDate={new Date(1900, 0, 1)}
-              textColor="#000"
+              textColor={isDark ? '#fff' : '#000'}
               style={styles.picker}
+              themeVariant={isDark ? 'dark' : 'light'}
             />
           </View>
         )}

@@ -1,14 +1,27 @@
 // app/auth/profile-setup.tsx
-import { View, Text, StyleSheet, TouchableOpacity, Image, Alert } from 'react-native';
-import React, { useState } from 'react';
 import { MaterialIcons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
+import { useRouter } from 'expo-router';
+import React, { useState } from 'react';
+import { Alert, Image, StyleSheet, Text, TouchableOpacity, useColorScheme, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 export default function ProfileSetup() {
+  const router = useRouter();
+  const colorScheme = useColorScheme();
+  const isDark = colorScheme === 'dark';
+  const [selectedImg, setSelectedImg] = useState<string | null>(null);
 
-    const [selectedImg, setSelectedImg] = useState<string | null>(null);
+  const dynamicStyles = {
+    container: { backgroundColor: isDark ? '#000' : '#fff' },
+    header: { borderBottomColor: isDark ? '#333' : '#f0f0f0' },
+    title: { color: isDark ? '#fff' : '#000' },
+    subtitle: { color: isDark ? '#999' : '#666' },
+    photoPlaceholder: {
+      backgroundColor: isDark ? '#1a1a1a' : '#f0f0f0',
+      borderColor: isDark ? '#333' : '#ddd',
+    },
+  };
 
     const pickImage = async () =>{
 
@@ -32,8 +45,6 @@ export default function ProfileSetup() {
         }
     }
 
-  const router = useRouter();
-
   const handleSkip = () => {
     router.replace('/(tabs)'); 
   };
@@ -46,25 +57,28 @@ export default function ProfileSetup() {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.header}>
+    <SafeAreaView style={[styles.container, dynamicStyles.container]} edges={['top']}>
+      <View style={[styles.header, dynamicStyles.header]}>
+        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
+          <MaterialIcons name="arrow-back" size={24} color={isDark ? '#fff' : '#000'} />
+        </TouchableOpacity>
         <TouchableOpacity onPress={handleSkip}>
           <Text style={styles.skipText}>Skip</Text>
         </TouchableOpacity>
       </View>
 
       <View style={styles.content}>
-        <Text style={styles.title}>Add a profile photo</Text>
-        <Text style={styles.subtitle}>
+        <Text style={[styles.title, dynamicStyles.title]}>Add a profile photo</Text>
+        <Text style={[styles.subtitle, dynamicStyles.subtitle]}>
           Add a profile photo so your friends know it's you
         </Text>
 
        <TouchableOpacity style={styles.photoContainer} onPress={handleAddPhoto}>
-  <View style={styles.photoPlaceholder}>
+  <View style={[styles.photoPlaceholder, dynamicStyles.photoPlaceholder]}>
     {selectedImg ? (
       <Image source={{ uri: selectedImg }} style={styles.selectedImage} />
     ) : (
-      <MaterialIcons name="add-a-photo" size={40} color="#666" />
+      <MaterialIcons name="add-a-photo" size={40} color={isDark ? '#999' : '#666'} />
     )}
   </View>
 </TouchableOpacity>
@@ -85,9 +99,14 @@ const styles = StyleSheet.create({
   header: {
     paddingHorizontal: 16,
     paddingVertical: 12,
-    alignItems: 'flex-end',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     borderBottomWidth: 1,
     borderBottomColor: '#f0f0f0',
+  },
+  backButton: {
+    padding: 8,
   },
   skipText: {
     color: '#20D5EC',
