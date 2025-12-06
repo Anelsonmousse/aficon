@@ -2,7 +2,8 @@ import { useState, useRef, useEffect } from 'react';
 import { View, StyleSheet, Pressable, Text, Platform, ActivityIndicator } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { CameraView, CameraType, useCameraPermissions } from 'expo-camera';
+import { CameraView, CameraType, useCameraPermissions, Camera } from 'expo-camera';
+import { Audio } from 'expo-av';
 import { useRouter } from 'expo-router';
 
 export default function CreateScreen() {
@@ -10,9 +11,16 @@ export default function CreateScreen() {
   const [facing, setFacing] = useState<CameraType>('back');
   const [isRecording, setIsRecording] = useState(false);
   const [isCameraReady, setIsCameraReady] = useState(false);
+  const [cameraMode, setCameraMode] = useState<'picture' | 'video'>('picture');
   const [permission, requestPermission] = useCameraPermissions();
+  const [hasMicrophonePermission, setHasMicrophonePermssion] = useState(false);
+  const [audioPermission, requestAudioPermission] = Audio.usePermissions();
   const cameraRef = useRef<CameraView>(null);
+  const recordingPromiseRef = useRef<Promise<any> | null>(null);
+  const recordingStartTimeRef = useRef<number>(0);
   const insets = useSafeAreaInsets();
+
+  const MINIMUM_RECORDING_DURATION = 1000; // 1 second minimum
 
   const handleClose = () => {
     router.push('/(tabs)/');
@@ -24,15 +32,21 @@ export default function CreateScreen() {
   };
 
   useEffect(() => {
-    if (!permission?.granted) {
-      requestPermission();
-    }
-  }, [permission]);
+    (async () => {
+      if (!permission?.granted) {
+        await requestPermission();
+      }
+      if (!audioPermission?.granted) {
+        await requestAudioPermission();
+      }
+      const microphonePermission = await Camera.requestMicrophonePermissionsAsync();
+      setHasMicrophonePermssion(microphonePermission.status === "granted");
+    })();
+  }, [permission, audioPermission]);
 
   useEffect(() => {
-    // Reset camera ready state when facing changes
     setIsCameraReady(false);
-  }, [facing]);
+  }, [facing, cameraMode]);
 
   const toggleCameraFacing = () => {
     setIsCameraReady(false);
@@ -49,34 +63,84 @@ export default function CreateScreen() {
       console.log('Camera not ready yet, please wait...');
       return;
     }
+
+    if (!audioPermission?.granted || !hasMicrophonePermission) {
+      console.log('Audio/Microphone permission not granted');
+      return;
+    }
     
     try {
+      setCameraMode('video');
       setIsRecording(true);
+      
+      await new Promise(resolve => setTimeout(resolve, 300));
+      
+      recordingStartTimeRef.current = Date.now();
       console.log('Starting recording...');
-      const recording = cameraRef.current.recordAsync({
-        quality: '720p',
+      
+      recordingPromiseRef.current = cameraRef.current.recordAsync({
         maxDuration: 60, // 60 seconds max
       });
-      console.log('Recording promise created');
-      // Note: recordAsync returns a promise that resolves when recording stops
-      // We don't await it here, we'll handle it in stopRecording
-    } catch (error) {
-      console.error('Error starting recording:', error);
+      
+      const video = await recordingPromiseRef.current;
       setIsRecording(false);
+      setCameraMode('picture'); 
+      recordingPromiseRef.current = null;
+      recordingStartTimeRef.current = 0;
+      console.log('Video recorded (max duration):', video);
+      console.log('Video URI:', video.uri);
+      
+    } catch (error: any) {
+      if (error?.message?.includes('Recording was stopped')) {
+        console.log('Recording was stopped by user');
+      } else {
+        console.error('Error during recording:', error);
+      }
+      setIsRecording(false);
+      setCameraMode('picture'); 
+      recordingPromiseRef.current = null;
+      recordingStartTimeRef.current = 0;
     }
   };
 
   const stopRecording = async () => {
-    if (!cameraRef.current) return;
+    if (!cameraRef.current || !isRecording) return;
+    
+    const recordingDuration = Date.now() - recordingStartTimeRef.current;
+    
+    if (recordingDuration < MINIMUM_RECORDING_DURATION) {
+      const remainingTime = MINIMUM_RECORDING_DURATION - recordingDuration;
+      console.log(`Waiting ${remainingTime}ms to meet minimum recording duration...`);
+      
+      await new Promise(resolve => setTimeout(resolve, remainingTime));
+    }
     
     try {
-      const video = await cameraRef.current.stopRecording();
+      const finalDuration = Date.now() - recordingStartTimeRef.current;
+      console.log(`Stopping recording (duration: ${finalDuration}ms)...`);
+      
+      cameraRef.current.stopRecording();
+      
+      if (recordingPromiseRef.current) {
+        const video = await recordingPromiseRef.current;
+        console.log('Video recorded:', video);
+        console.log('Video URI:', video.uri);
+        recordingPromiseRef.current = null;
+        recordingStartTimeRef.current = 0;
+      }
+      
       setIsRecording(false);
-      console.log('Video recorded:', video);
-      // Handle the recorded video here (e.g., navigate to preview/edit screen)
-    } catch (error) {
-      console.error('Error stopping recording:', error);
+      setCameraMode('picture'); 
+    } catch (error: any) {
+      if (error?.message?.includes('no data could be produced')) {
+        console.log('Recording too short - no data produced');
+      } else {
+        console.error('Error stopping recording:', error);
+      }
       setIsRecording(false);
+      setCameraMode('picture'); 
+      recordingPromiseRef.current = null;
+      recordingStartTimeRef.current = 0;
     }
   };
 
@@ -85,6 +149,11 @@ export default function CreateScreen() {
       console.log('Camera not ready yet');
       return;
     }
+
+    if (cameraMode !== 'picture') {
+      setCameraMode('picture');
+      await new Promise(resolve => setTimeout(resolve, 300));
+    }
     
     try {
       const photo = await cameraRef.current.takePictureAsync({
@@ -92,7 +161,7 @@ export default function CreateScreen() {
         base64: false,
       });
       console.log('Photo taken:', photo);
-      // Handle the photo here (e.g., navigate to preview/edit screen)
+      console.log('Photo URI:', photo.uri);
     } catch (error) {
       console.error('Error taking picture:', error);
     }
@@ -104,7 +173,6 @@ export default function CreateScreen() {
       return;
     }
     
-    // Take a picture on single press
     takePicture();
   };
 
@@ -114,13 +182,18 @@ export default function CreateScreen() {
       return;
     }
     
-    // Start recording on long press
     if (!isRecording) {
       startRecording();
     }
   };
 
-  if (!permission) {
+  const handlePressOut = () => {
+    if (isRecording) {
+      stopRecording();
+    }
+  };
+
+  if (!permission || !audioPermission) {
     return (
       <View style={styles.container}>
         <ActivityIndicator size="large" color="#fff" />
@@ -128,12 +201,18 @@ export default function CreateScreen() {
     );
   }
 
-  if (!permission.granted) {
+  if (!permission.granted || !audioPermission.granted) {
     return (
       <View style={styles.container}>
-        <Text style={styles.message}>We need your permission to use the camera</Text>
-        <Pressable style={styles.button} onPress={requestPermission}>
-          <Text style={styles.buttonText}>Grant Permission</Text>
+        <Text style={styles.message}>We need camera and microphone permissions</Text>
+        <Pressable 
+          style={styles.button} 
+          onPress={async () => {
+            await requestPermission();
+            await requestAudioPermission();
+          }}
+        >
+          <Text style={styles.buttonText}>Grant Permissions</Text>
         </Pressable>
       </View>
     );
@@ -146,6 +225,7 @@ export default function CreateScreen() {
         style={styles.camera}
         facing={facing}
         onCameraReady={handleCameraReady}
+        mode={cameraMode}
       >
         <View style={styles.overlay}>
           {!isCameraReady && (
@@ -164,12 +244,18 @@ export default function CreateScreen() {
           <Pressable
             style={[styles.flipButton, { top: insets.top + 16 }]}
             onPress={toggleCameraFacing}
-            disabled={!isCameraReady}
+            disabled={!isCameraReady || isRecording}
           >
-            <Ionicons name="camera-reverse" size={28} color={isCameraReady ? "#fff" : "#666"} />
+            <Ionicons name="camera-reverse" size={28} color={isCameraReady && !isRecording ? "#fff" : "#666"} />
           </Pressable>
 
           <View style={styles.bottomControls}>
+            <View style={styles.instructionsContainer}>
+              <Text style={styles.instructionText}>
+                {cameraMode === 'video' ? '🎥 Video Mode' : 'Tap for photo • Hold for video'}
+              </Text>
+            </View>
+            
             <Pressable
               style={[
                 styles.recordButton, 
@@ -178,6 +264,7 @@ export default function CreateScreen() {
               ]}
               onPress={handleRecordPress}
               onLongPress={handleLongPress}
+              onPressOut={handlePressOut}
               delayLongPress={300}
               disabled={!isCameraReady}
             >
@@ -187,6 +274,10 @@ export default function CreateScreen() {
                 <View style={styles.recordIcon} />
               )}
             </Pressable>
+            
+            {isRecording && (
+              <Text style={styles.recordingText}>🔴 Recording... (hold for 1+ sec)</Text>
+            )}
           </View>
         </View>
       </CameraView>
@@ -230,6 +321,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingBottom: Platform.OS === 'ios' ? 40 : 20,
     paddingTop: 20,
+  },
+  instructionsContainer: {
+    marginBottom: 12,
+  },
+  instructionText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '500',
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 12,
   },
   recordButton: {
     width: 70,
@@ -289,5 +392,15 @@ const styles = StyleSheet.create({
   },
   recordButtonDisabled: {
     opacity: 0.5,
+  },
+  recordingText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '600',
+    marginTop: 12,
+    backgroundColor: 'rgba(255,0,0,0.8)',
+    paddingHorizontal: 16,
+    paddingVertical: 6,
+    borderRadius: 16,
   },
 });
