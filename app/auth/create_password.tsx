@@ -2,7 +2,7 @@ import { buildApiUrl } from '@/constants/api';
 import { FontAwesome, MaterialIcons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, Text, TextInput, TouchableOpacity, useColorScheme, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -17,6 +17,13 @@ export default function Password() {
 
     const email = params.email as string;
     const otp = params.otp as string;
+
+    // Debug: Log params when component mounts or params change
+    useEffect(() => {
+        console.log('Password page - Email:', email);
+        console.log('Password page - OTP:', otp);
+        console.log('Password page - All params:', params);
+    }, [email, otp, params]);
 
     const dynamicStyles = {
         container: { backgroundColor: isDark ? '#000' : '#fff' },
@@ -101,7 +108,7 @@ export default function Password() {
                 }
 
                 setIsSubmitting(false);
-                router.push('/auth/username');
+                router.push('/auth/birthday');
             } else {
                 setIsSubmitting(false);
                 const errorMsg = typeof data === 'string' ? data : (data.message || data.detail?.[0]?.msg || 'Something went wrong. Please try again.');

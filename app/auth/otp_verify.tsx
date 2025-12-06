@@ -65,15 +65,6 @@ export default function OTPVerification() {
     }, 300);
   }, []);
 
-const handleResendCode = () => {
-    if (canResend) {
-      setOtp(['', '', '', '', '', '']);
-      setTimer(60);
-      setCanResend(false);
-      setIsResending(true);
-      inputRefs.current[0]?.focus();
-    }
-  };
 
   const handleOtpChange = (value: string, index: number) => {
     if (value && !/^\d+$/.test(value)) return;
@@ -132,12 +123,12 @@ const handleResendCode = () => {
       if (response.ok) {
         // Success - Email verified
         setIsVerifying(false);
-        const otpCode = otp.join('');
+        // Use the otpCode parameter directly (already joined string)
         router.push({
           pathname: '/auth/create_password',
           params: {
             email: email,
-            otp: otpCode,
+            otp: otpCode, // Use the parameter directly, not otp.join('')
           }
         });
       } else if (response.status === 400) {
@@ -160,23 +151,63 @@ const handleResendCode = () => {
     }
   };
 
-const handleResend = () => {
-  if (canResend) { 
-    setOtp(['', '', '', '', '', '']);
-    setTimer(5); 
-    setCanResend(false);
-    setIsResending(true);
+const handleResend = async () => {
+  if (!canResend || !email) {
+    return;
+  }
+
+  setIsResending(true);
+  setErrorMessage(null);
+  
+  try {
+    // Encode email for URL
+    const encodedEmail = encodeURIComponent(email.trim());
+    const url = `${buildApiUrl('/user/direct/register')}?email=${encodedEmail}`;
     
-    setTimeout(() => {
-      setIsResending(false); 
-      alert('OTP sent successfully!');
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'accept': 'application/json',
+        'Content-Type': 'application/json',
+      },
+    });
+
+    const data = await response.json();
+
+    if (response.ok) {
+      // Success - OTP has been resent
+      setIsResending(false);
+      setOtp(['', '', '', '', '', '']);
+      setTimer(60);
+      setCanResend(false);
+      Alert.alert('Success', 'OTP has been resent to your email');
       inputRefs.current[0]?.focus();
-    }, 2000); 
+    } else {
+      // Handle error response
+      setIsResending(false);
+      if (response.status === 409) {
+        Alert.alert('Error', 'This email is already registered. Please sign in instead.');
+      } else if (response.status === 422) {
+        const errorMessage = data.detail?.[0]?.msg || 'Please check your email and try again';
+        Alert.alert('Validation Error', errorMessage);
+      } else {
+        const errorMessage = typeof data === 'string' ? data : (data.message || 'Something went wrong. Please try again.');
+        Alert.alert('Error', errorMessage);
+      }
+    }
+  } catch (error) {
+    setIsResending(false);
+    console.error('Resend OTP error:', error);
+    Alert.alert('Error', 'Unable to connect to the server. Please check your internet connection and try again.');
   }
 };
   const handleManualVerify = () => {
     const otpCode = otp.join('');
-    handleVerify(otpCode);
+    if (otpCode.length === 6) {
+      handleVerify(otpCode);
+    } else {
+      setErrorMessage('Please enter all 6 digits');
+    }
   };
 
   return (

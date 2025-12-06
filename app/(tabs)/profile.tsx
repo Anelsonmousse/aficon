@@ -1,23 +1,13 @@
-import { FontAwesome, Ionicons } from '@expo/vector-icons';
+import { buildApiUrl, buildStorageUrl } from '@/constants/api';
+import { FontAwesome, Ionicons, MaterialIcons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
-import { useMemo, useRef, useState } from 'react';
-import { Dimensions, FlatList, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, useWindowDimensions, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Dimensions, FlatList, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, useColorScheme, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 const { width, height } = Dimensions.get('window');
-
-const userData = {
-  id: '1',
-  username: 'Africon_user',
-  displayName: 'Africon User',
-  bio: 'Digital Creator 🎬\nFollow for daily content!\n📧: contact@example.com',
-  followers: '2.5M',
-  following: '245',
-  likes: '15.7M',
-  videos: 127,
-  isFollowing: false,
-  isPrivate: false,
-};
 
 const profileVideos = [
   {
@@ -89,6 +79,20 @@ const tabs = [
   { id: 'Tagged', icon: 'pricetag-outline', activeIcon: 'pricetag' },
 ];
 
+interface UserData {
+  id: number;
+  username: string;
+  displayName: string;
+  bio: string;
+  followers: string;
+  following: string;
+  likes: string;
+  videos: number;
+  isFollowing: boolean;
+  isPrivate: boolean;
+  profilePicture?: string;
+}
+
 export default function ProfileScreen() {
   const router = useRouter();
   const windowDimensions = useWindowDimensions();
@@ -98,8 +102,25 @@ export default function ProfileScreen() {
   // This is always the current user's profile page
   const [activeTab, setActiveTab] = useState('Videos');
   const [fullScreenIndex, setFullScreenIndex] = useState<number | null>(null);
+  const [userData, setUserData] = useState<UserData>({
+    id: 0,
+    username: '',
+    displayName: '',
+    bio: 'Digital Creator 🎬\nFollow for daily content!\n📧: contact@example.com',
+    followers: '0',
+    following: '0',
+    likes: '0',
+    videos: 0,
+    isFollowing: false,
+    isPrivate: false,
+  });
+  const [isLoadingUser, setIsLoadingUser] = useState(true);
   const [showMenuModal, setShowMenuModal] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
+  const [showImageModal, setShowImageModal] = useState(false);
+  const [selectedImageForUpload, setSelectedImageForUpload] = useState<string | null>(null);
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [isDeletingImage, setIsDeletingImage] = useState(false);
   const fullScreenFlatListRef = useRef<FlatList>(null);
 
   const openFullScreen = (index: number) => {
@@ -119,6 +140,297 @@ export default function ProfileScreen() {
   const fullScreenViewabilityConfig = useMemo(() => ({
     itemVisiblePercentThreshold: 50
   }), []);
+
+  // Fetch user data from API
+  useEffect(() => {
+    const fetchUserData = async () => {
+      try {
+        const accessToken = await AsyncStorage.getItem('accessToken');
+        
+        if (!accessToken) {
+          console.log('No access token found');
+          setIsLoadingUser(false);
+          return;
+        }
+
+        const response = await fetch(buildApiUrl('/user/me/'), {
+          method: 'GET',
+          headers: {
+            'accept': 'application/json',
+            'Authorization': `Bearer ${accessToken}`,
+          },
+        });
+
+        const data = await response.json();
+
+        if (response.ok) {
+          // Combine first_name and last_name for displayName
+          const displayName = data.first_name && data.last_name 
+            ? `${data.first_name} ${data.last_name}`.trim()
+            : data.first_name || data.last_name || 'User';
+          
+          // Build profile picture URL if available
+          const profilePictureUrl = data.profile_picture 
+            ? buildStorageUrl(data.profile_picture)
+            : undefined;
+          
+          setUserData(prevData => ({
+            id: data.id || 0,
+            username: data.user_name || '',
+            displayName: displayName,
+            profilePicture: profilePictureUrl,
+            bio: prevData.bio, // Keep existing bio or you can add a bio field from API if available
+            followers: prevData.followers, // Keep existing stats or fetch from API if available
+            following: prevData.following,
+            likes: prevData.likes,
+            videos: prevData.videos,
+            isFollowing: false,
+            isPrivate: false,
+          }));
+        } else {
+          console.error('Failed to fetch user data:', data);
+        }
+      } catch (error) {
+        console.error('Error fetching user data:', error);
+      } finally {
+        setIsLoadingUser(false);
+      }
+    };
+
+    fetchUserData();
+  }, []);
+
+  // Function to refresh user data after image upload/delete
+  const refreshUserData = async () => {
+    try {
+      const accessToken = await AsyncStorage.getItem('accessToken');
+      
+      if (!accessToken) {
+        return;
+      }
+
+      const response = await fetch(buildApiUrl('/user/me/'), {
+        method: 'GET',
+        headers: {
+          'accept': 'application/json',
+          'Authorization': `Bearer ${accessToken}`,
+        },
+      });
+
+      const data = await response.json();
+
+      if (response.ok) {
+        const displayName = data.first_name && data.last_name 
+          ? `${data.first_name} ${data.last_name}`.trim()
+          : data.first_name || data.last_name || 'User';
+        
+        const profilePictureUrl = data.profile_picture 
+          ? buildStorageUrl(data.profile_picture)
+          : undefined;
+        
+        setUserData(prevData => ({
+          ...prevData,
+          username: data.user_name || '',
+          displayName: displayName,
+          profilePicture: profilePictureUrl,
+        }));
+      }
+    } catch (error) {
+      console.error('Error refreshing user data:', error);
+    }
+  };
+
+  const pickImage = async () => {
+    const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
+
+    if (!permissionResult.granted) {
+      Alert.alert('Permission required', 'Permission to access the media library is required.');
+      return;
+    }
+
+    let result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsEditing: true,
+      aspect: [1, 1], // Square aspect ratio for profile pictures
+      quality: 0.8,
+    });
+
+    if (!result.canceled) {
+      setSelectedImageForUpload(result.assets[0].uri);
+      setShowImageModal(false); // Close full screen modal
+    }
+  };
+
+  const handleUploadImage = async () => {
+    if (!selectedImageForUpload) {
+      Alert.alert('No Image', 'Please select an image first');
+      return;
+    }
+
+    setIsUploadingImage(true);
+    try {
+      const accessToken = await AsyncStorage.getItem('accessToken');
+      
+      if (!accessToken) {
+        Alert.alert('Error', 'Authentication token not found. Please sign in again.');
+        setIsUploadingImage(false);
+        return;
+      }
+
+      // Create FormData for multipart/form-data
+      const formData = new FormData();
+      
+      // Get file name and type from URI
+      const uriParts = selectedImageForUpload.split('.');
+      const fileExtension = uriParts[uriParts.length - 1].toLowerCase();
+      
+      // Map file extension to MIME type
+      const mimeTypeMap: { [key: string]: string } = {
+        'jpg': 'image/jpeg',
+        'jpeg': 'image/jpeg',
+        'png': 'image/png',
+        'gif': 'image/gif',
+        'webp': 'image/webp',
+      };
+      const mimeType = mimeTypeMap[fileExtension] || 'image/jpeg';
+      const fileName = `profile_image.${fileExtension}`;
+      
+      // Prepare image URI for FormData
+      let imageUri = selectedImageForUpload;
+      if (Platform.OS === 'ios') {
+        imageUri = selectedImageForUpload.replace('file://', '');
+      }
+      
+      // Add image to FormData
+      formData.append('image', {
+        uri: imageUri,
+        type: mimeType,
+        name: fileName,
+      } as any);
+      
+      // Add remove flag
+      formData.append('remove', 'false');
+
+      // Make API call
+      const response = await fetch(buildApiUrl('/user/profile_image/'), {
+        method: 'PUT',
+        headers: {
+          'accept': 'application/json',
+          'Authorization': `Bearer ${accessToken}`,
+        },
+        body: formData,
+      });
+
+      const data = await response.json();
+
+      if (response.ok) {
+        // Update stored user data
+        try {
+          const existingUserData = await AsyncStorage.getItem('userData');
+          if (existingUserData) {
+            const userData = JSON.parse(existingUserData);
+            const updatedUserData = {
+              ...userData,
+              ...data,
+            };
+            await AsyncStorage.setItem('userData', JSON.stringify(updatedUserData));
+          }
+        } catch (storageError) {
+          console.error('Error updating user data:', storageError);
+        }
+
+        setIsUploadingImage(false);
+        setSelectedImageForUpload(null);
+        await refreshUserData();
+        Alert.alert('Success', 'Profile picture updated successfully');
+      } else {
+        setIsUploadingImage(false);
+        const errorMsg = typeof data === 'string' ? data : (data.message || data.detail?.[0]?.msg || 'Something went wrong. Please try again.');
+        Alert.alert('Error', errorMsg);
+      }
+    } catch (error) {
+      setIsUploadingImage(false);
+      console.error('Profile image upload error:', error);
+      Alert.alert('Error', 'Unable to upload image. Please check your internet connection and try again.');
+    }
+  };
+
+  const handleDeleteImage = async () => {
+    Alert.alert(
+      'Delete Profile Picture',
+      'Are you sure you want to delete your profile picture?',
+      [
+        {
+          text: 'Cancel',
+          style: 'cancel',
+        },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            setIsDeletingImage(true);
+            try {
+              const accessToken = await AsyncStorage.getItem('accessToken');
+              
+              if (!accessToken) {
+                Alert.alert('Error', 'Authentication token not found. Please sign in again.');
+                setIsDeletingImage(false);
+                return;
+              }
+
+              // Create FormData for multipart/form-data
+              const formData = new FormData();
+              
+              // Add remove flag
+              formData.append('remove', 'true');
+
+              // Make API call
+              const response = await fetch(buildApiUrl('/user/profile_image/'), {
+                method: 'PUT',
+                headers: {
+                  'accept': 'application/json',
+                  'Authorization': `Bearer ${accessToken}`,
+                },
+                body: formData,
+              });
+
+              const data = await response.json();
+
+              if (response.ok) {
+                // Update stored user data
+                try {
+                  const existingUserData = await AsyncStorage.getItem('userData');
+                  if (existingUserData) {
+                    const userData = JSON.parse(existingUserData);
+                    const updatedUserData = {
+                      ...userData,
+                      ...data,
+                    };
+                    await AsyncStorage.setItem('userData', JSON.stringify(updatedUserData));
+                  }
+                } catch (storageError) {
+                  console.error('Error updating user data:', storageError);
+                }
+
+                setIsDeletingImage(false);
+                setShowImageModal(false);
+                await refreshUserData();
+                Alert.alert('Success', 'Profile picture deleted successfully');
+              } else {
+                setIsDeletingImage(false);
+                const errorMsg = typeof data === 'string' ? data : (data.message || data.detail?.[0]?.msg || 'Something went wrong. Please try again.');
+                Alert.alert('Error', errorMsg);
+              }
+            } catch (error) {
+              setIsDeletingImage(false);
+              console.error('Profile image delete error:', error);
+              Alert.alert('Error', 'Unable to delete image. Please check your internet connection and try again.');
+            }
+          },
+        },
+      ]
+    );
+  };
 
   const dynamicStyles = {
     safeArea: { backgroundColor: isDark ? '#000' : '#fff' },
@@ -289,10 +601,18 @@ export default function ProfileScreen() {
         <View style={[styles.header, dynamicStyles.header]}>
           <View style={styles.headerTop}>
             <View style={styles.userHeader}>
-              <Text style={[styles.headerUsername, dynamicStyles.headerUsername]}>@{userData.username}</Text>
-              <View style={styles.verificationBadge}>
-                <Ionicons name="checkmark-circle" size={16} color="#20D5EC" />
-              </View>
+              {isLoadingUser ? (
+                <ActivityIndicator size="small" color={isDark ? '#fff' : '#000'} />
+              ) : (
+                <>
+                  <Text style={[styles.headerUsername, dynamicStyles.headerUsername]}>
+                    {userData.username ? `@${userData.username}` : '@user'}
+                  </Text>
+                  <View style={styles.verificationBadge}>
+                    <Ionicons name="checkmark-circle" size={16} color="#20D5EC" />
+                  </View>
+                </>
+              )}
             </View>
             <Pressable style={styles.menuButton} onPress={() => setShowMenuModal(true)}>
               <Ionicons name="ellipsis-horizontal" size={24} color={isDark ? '#fff' : '#000'} />
@@ -304,16 +624,35 @@ export default function ProfileScreen() {
         <View style={styles.profileSection}>
           {/* Large Profile Image - Centered */}
           <View style={styles.profileImageWrapper}>
-            <View style={styles.profileImageContainer}>
-              <Image 
-                source={{ uri: 'https://picsum.photos/200/200?random=profile' }}
-                style={styles.profileImage}
-              />
-            </View>
+            <Pressable 
+              style={styles.profileImageContainer}
+              onPress={() => {
+                if (userData.profilePicture) {
+                  setShowImageModal(true);
+                }
+              }}
+            >
+              {isLoadingUser ? (
+                <ActivityIndicator size="large" color={isDark ? '#fff' : '#000'} />
+              ) : (
+                <Image 
+                  source={{ 
+                    uri: userData.profilePicture || 'https://picsum.photos/200/200?random=profile' 
+                  }}
+                  style={styles.profileImage}
+                />
+              )}
+            </Pressable>
           </View>
 
           {/* Display Name */}
-          <Text style={[styles.displayName, dynamicStyles.displayName]}>{userData.displayName}</Text>
+          {isLoadingUser ? (
+            <ActivityIndicator size="small" color={isDark ? '#fff' : '#000'} style={{ marginBottom: 20 }} />
+          ) : (
+            <Text style={[styles.displayName, dynamicStyles.displayName]}>
+              {userData.displayName || 'User'}
+            </Text>
+          )}
 
           {/* Stats Cards - Modern Card Design */}
           <View style={styles.statsCardsContainer}>
@@ -504,11 +843,19 @@ export default function ProfileScreen() {
               </Pressable>
               <Pressable
                 style={[styles.logoutModalButton, styles.logoutConfirmButton]}
-                onPress={() => {
+                onPress={async () => {
                   setShowLogoutModal(false);
-                  // Handle logout logic here
-                  // For example: router.replace('/auth/sign_in');
-                  console.log('User logged out');
+                  try {
+                    // Clear all AsyncStorage data
+                    await AsyncStorage.clear();
+                    console.log('All storage data cleared');
+                    // Navigate to sign in page
+                    router.replace('/auth/sign_in');
+                  } catch (error) {
+                    console.error('Error clearing storage:', error);
+                    // Still navigate to sign in even if clearing fails
+                    router.replace('/auth/sign_in');
+                  }
                 }}
               >
                 <Text style={styles.logoutConfirmText}>Confirm</Text>
@@ -546,6 +893,94 @@ export default function ProfileScreen() {
               })}
             />
           )}
+        </View>
+      </Modal>
+
+      {/* Full Screen Image Modal */}
+      <Modal
+        visible={showImageModal}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setShowImageModal(false)}
+      >
+        <View style={styles.imageModalContainer}>
+          <Pressable 
+            style={styles.imageModalOverlay}
+            onPress={() => setShowImageModal(false)}
+          >
+            <View style={styles.imageModalContent}>
+              <Image 
+                source={{ uri: userData.profilePicture || 'https://picsum.photos/200/200?random=profile' }}
+                style={styles.profileFullScreenImage}
+                resizeMode="contain"
+              />
+              
+              <View style={styles.imageModalButtons}>
+                <TouchableOpacity
+                  style={[styles.imageModalButton, styles.changeImageButton]}
+                  onPress={pickImage}
+                  disabled={isUploadingImage || isDeletingImage}
+                >
+                  <MaterialIcons name="photo-library" size={20} color="#fff" />
+                  <Text style={styles.imageModalButtonText}>Change</Text>
+                </TouchableOpacity>
+                
+                <TouchableOpacity
+                  style={[styles.imageModalButton, styles.deleteImageButton]}
+                  onPress={handleDeleteImage}
+                  disabled={isUploadingImage || isDeletingImage}
+                >
+                  {isDeletingImage ? (
+                    <ActivityIndicator color="#fff" size="small" />
+                  ) : (
+                    <>
+                      <MaterialIcons name="delete" size={20} color="#fff" />
+                      <Text style={styles.imageModalButtonText}>Delete</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              </View>
+
+              {selectedImageForUpload && (
+                <View style={styles.uploadPreviewContainer}>
+                  <Image 
+                    source={{ uri: selectedImageForUpload }}
+                    style={styles.uploadPreviewImage}
+                  />
+                  <View style={styles.uploadPreviewButtons}>
+                    <TouchableOpacity
+                      style={[styles.uploadPreviewButton, styles.cancelUploadButton]}
+                      onPress={() => setSelectedImageForUpload(null)}
+                      disabled={isUploadingImage}
+                    >
+                      <Text style={styles.uploadPreviewButtonText}>Cancel</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.uploadPreviewButton, styles.confirmUploadButton]}
+                      onPress={handleUploadImage}
+                      disabled={isUploadingImage}
+                    >
+                      {isUploadingImage ? (
+                        <ActivityIndicator color="#fff" size="small" />
+                      ) : (
+                        <Text style={styles.uploadPreviewButtonText}>Upload</Text>
+                      )}
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
+
+              <TouchableOpacity
+                style={styles.closeImageModalButton}
+                onPress={() => {
+                  setShowImageModal(false);
+                  setSelectedImageForUpload(null);
+                }}
+              >
+                <MaterialIcons name="close" size={28} color="#fff" />
+              </TouchableOpacity>
+            </View>
+          </Pressable>
         </View>
       </Modal>
     </SafeAreaView>
@@ -955,5 +1390,100 @@ const styles = StyleSheet.create({
   },
   logoutConfirmText: {
     color: '#fff',
+  },
+  imageModalContainer: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.95)',
+  },
+  imageModalOverlay: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  imageModalContent: {
+    width: '100%',
+    height: '100%',
+    justifyContent: 'center',
+    alignItems: 'center',
+    position: 'relative',
+  },
+  profileFullScreenImage: {
+    width: width,
+    height: height * 0.7,
+  },
+  imageModalButtons: {
+    position: 'absolute',
+    bottom: 100,
+    flexDirection: 'row',
+    gap: 16,
+    paddingHorizontal: 20,
+  },
+  imageModalButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 24,
+    borderRadius: 8,
+    gap: 8,
+  },
+  changeImageButton: {
+    backgroundColor: '#20D5EC',
+  },
+  deleteImageButton: {
+    backgroundColor: '#ff3b30',
+  },
+  imageModalButtonText: {
+    color: 'white',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  closeImageModalButton: {
+    position: 'absolute',
+    top: Platform.OS === 'ios' ? 60 : 40,
+    right: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  uploadPreviewContainer: {
+    position: 'absolute',
+    bottom: 180,
+    backgroundColor: 'rgba(0, 0, 0, 0.8)',
+    borderRadius: 12,
+    padding: 16,
+    alignItems: 'center',
+    width: width * 0.8,
+  },
+  uploadPreviewImage: {
+    width: 200,
+    height: 200,
+    borderRadius: 100,
+    marginBottom: 16,
+  },
+  uploadPreviewButtons: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  uploadPreviewButton: {
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    borderRadius: 8,
+    minWidth: 100,
+    alignItems: 'center',
+  },
+  cancelUploadButton: {
+    backgroundColor: '#666',
+  },
+  confirmUploadButton: {
+    backgroundColor: '#20D5EC',
+  },
+  uploadPreviewButtonText: {
+    color: 'white',
+    fontSize: 16,
+    fontWeight: '600',
   },
 });

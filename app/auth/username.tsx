@@ -1,15 +1,25 @@
 // app/auth/username.tsx
 import { MaterialIcons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useState } from 'react';
 import { StyleSheet, Text, TextInput, TouchableOpacity, useColorScheme, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 export default function Username() {
   const router = useRouter();
+  const params = useLocalSearchParams();
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
   const [username, setUsername] = useState('');
+
+  // Get params from previous screens
+  const firstName = params.firstName as string;
+  const lastName = params.lastName as string;
+  const country = params.country as string;
+  const countryName = params.countryName as string;
+  const dialCode = params.dialCode as string;
+  const phoneNumber = params.phoneNumber as string;
+  const dob = params.dob as string;
 
   const dynamicStyles = {
     container: { backgroundColor: isDark ? '#000' : '#fff' },
@@ -25,7 +35,19 @@ export default function Username() {
 
   const handleNext = () => {
     if (username.trim()) {
-      router.push('/auth/profile_setup');
+      router.push({
+        pathname: '/auth/gender',
+        params: {
+          username: username.trim(),
+          firstName,
+          lastName,
+          country,
+          countryName,
+          dialCode,
+          phoneNumber,
+          dob,
+        },
+      });
     } else {
       alert('Please enter a username');
     }

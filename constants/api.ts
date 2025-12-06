@@ -5,6 +5,11 @@
 export const API_BASE_URL = 'https://africon-service-68407376296.africa-south1.run.app/auth-api';
 
 /**
+ * Storage Base URL for images and media files
+ */
+export const STORAGE_BASE_URL = 'https://storage.googleapis.com/africon-artifacts';
+
+/**
  * Helper function to build full API endpoint URL
  * @param endpoint - The endpoint path (e.g., '/login', '/register')
  * @returns Full URL string
@@ -13,6 +18,18 @@ export const buildApiUrl = (endpoint: string): string => {
   // Remove leading slash if present to avoid double slashes
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint.slice(1) : endpoint;
   return `${API_BASE_URL}/${cleanEndpoint}`;
+};
+
+/**
+ * Helper function to build full storage URL for images/media
+ * @param path - The storage path (e.g., 'profile-info/abc123.jpeg')
+ * @returns Full URL string
+ */
+export const buildStorageUrl = (path: string): string => {
+  if (!path) return '';
+  // Remove leading slash if present
+  const cleanPath = path.startsWith('/') ? path.slice(1) : path;
+  return `${STORAGE_BASE_URL}/${cleanPath}`;
 };
 
 /**
