@@ -1,10 +1,11 @@
 import { buildApiUrl, buildStorageUrl } from '@/constants/api';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { FontAwesome, Ionicons, MaterialIcons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Dimensions, FlatList, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, useColorScheme, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Alert, Dimensions, FlatList, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 const { width, height } = Dimensions.get('window');
@@ -164,6 +165,13 @@ export default function ProfileScreen() {
         const data = await response.json();
 
         if (response.ok) {
+          // Check if user_name is null - if so, navigate to birthday to complete profile
+          if (!data.user_name || data.user_name === null) {
+            setIsLoadingUser(false);
+            router.replace('/auth/birthday');
+            return;
+          }
+
           // Combine first_name and last_name for displayName
           const displayName = data.first_name && data.last_name 
             ? `${data.first_name} ${data.last_name}`.trim()
@@ -1012,7 +1020,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   headerUsername: {
-    fontSize: 20,
+    fontSize: Platform.OS === 'android' ? 18 : 20,
     fontWeight: '700',
     color: '#000',
     marginRight: 6,
@@ -1024,89 +1032,89 @@ const styles = StyleSheet.create({
     padding: 4,
   },
   profileSection: {
-    paddingHorizontal: 20,
-    paddingTop: 24,
+    paddingHorizontal: Platform.OS === 'android' ? 16 : 20,
+    paddingTop: Platform.OS === 'android' ? 20 : 24,
     alignItems: 'center',
   },
   profileImageWrapper: {
-    marginBottom: 16,
+    marginBottom: Platform.OS === 'android' ? 12 : 16,
   },
   profileImageContainer: {
     position: 'relative',
     alignSelf: 'center',
   },
   profileImage: {
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    borderWidth: 3,
+    width: Platform.OS === 'android' ? 100 : 120,
+    height: Platform.OS === 'android' ? 100 : 120,
+    borderRadius: Platform.OS === 'android' ? 50 : 60,
+    borderWidth: Platform.OS === 'android' ? 2 : 3,
     borderColor: '#20D5EC',
   },
   displayName: {
-    fontSize: 22,
+    fontSize: Platform.OS === 'android' ? 20 : 22,
     fontWeight: '700',
     color: '#000',
-    marginBottom: 20,
+    marginBottom: Platform.OS === 'android' ? 16 : 20,
     textAlign: 'center',
   },
   statsCardsContainer: {
     flexDirection: 'row',
     width: '100%',
     justifyContent: 'space-between',
-    marginBottom: 24,
-    gap: 8,
+    marginBottom: Platform.OS === 'android' ? 20 : 24,
+    gap: Platform.OS === 'android' ? 6 : 8,
   },
   statCard: {
     flex: 1,
     backgroundColor: '#f8f9fa',
-    borderRadius: 12,
-    padding: 16,
+    borderRadius: Platform.OS === 'android' ? 10 : 12,
+    padding: Platform.OS === 'android' ? 12 : 16,
     alignItems: 'center',
     borderWidth: 1,
     borderColor: '#e9ecef',
   },
   statCardNumber: {
-    fontSize: 18,
+    fontSize: Platform.OS === 'android' ? 16 : 18,
     fontWeight: '700',
     color: '#000',
-    marginTop: 8,
-    marginBottom: 4,
+    marginTop: Platform.OS === 'android' ? 6 : 8,
+    marginBottom: Platform.OS === 'android' ? 3 : 4,
   },
   statCardLabel: {
-    fontSize: 11,
+    fontSize: Platform.OS === 'android' ? 10 : 11,
     color: '#666',
     fontWeight: '500',
   },
   bioSection: {
     width: '100%',
-    marginBottom: 20,
-    paddingHorizontal: 4,
+    marginBottom: Platform.OS === 'android' ? 16 : 20,
+    paddingHorizontal: Platform.OS === 'android' ? 2 : 4,
   },
   bio: {
-    fontSize: 14,
+    fontSize: Platform.OS === 'android' ? 12 : 14,
     color: '#333',
-    lineHeight: 20,
+    lineHeight: Platform.OS === 'android' ? 18 : 20,
     textAlign: 'center',
   },
   editButton: {
     width: '100%',
     backgroundColor: '#20D5EC',
-    paddingVertical: 12,
-    borderRadius: 8,
+    paddingVertical: Platform.OS === 'android' ? 10 : 12,
+    borderRadius: Platform.OS === 'android' ? 6 : 8,
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'row',
-    gap: 8,
+    gap: Platform.OS === 'android' ? 6 : 8,
   },
   editButtonText: {
     color: '#fff',
     fontWeight: '600',
-    fontSize: 15,
+    fontSize: Platform.OS === 'android' ? 13 : 15,
   },
   tabContainer: {
     flexDirection: 'row',
-    marginTop: 24,
-    paddingHorizontal: 20,
+    marginTop: Platform.OS === 'android' ? 20 : 24,
+    paddingHorizontal: Platform.OS === 'android' ? 16 : 20,
     borderBottomWidth: 1,
     borderBottomColor: '#f0f0f0',
     backgroundColor: '#fff',
@@ -1114,7 +1122,7 @@ const styles = StyleSheet.create({
   tab: {
     flex: 1,
     alignItems: 'center',
-    paddingVertical: 16,
+    paddingVertical: Platform.OS === 'android' ? 12 : 16,
     position: 'relative',
   },
   activeTab: {
@@ -1164,9 +1172,9 @@ const styles = StyleSheet.create({
   },
   videoStatText: {
     color: '#fff',
-    fontSize: 12,
+    fontSize: Platform.OS === 'android' ? 10 : 12,
     fontWeight: '600',
-    marginLeft: 4,
+    marginLeft: Platform.OS === 'android' ? 3 : 4,
     textShadowColor: 'rgba(0,0,0,0.8)',
     textShadowOffset: { width: 1, height: 1 },
     textShadowRadius: 2,
@@ -1177,14 +1185,14 @@ const styles = StyleSheet.create({
     paddingVertical: 80,
   },
   emptyStateTitle: {
-    fontSize: 16,
+    fontSize: Platform.OS === 'android' ? 14 : 16,
     fontWeight: '600',
     color: '#000',
-    marginTop: 16,
-    marginBottom: 8,
+    marginTop: Platform.OS === 'android' ? 12 : 16,
+    marginBottom: Platform.OS === 'android' ? 6 : 8,
   },
   emptyStateText: {
-    fontSize: 14,
+    fontSize: Platform.OS === 'android' ? 12 : 14,
     color: '#666',
     textAlign: 'center',
   },
@@ -1261,17 +1269,17 @@ const styles = StyleSheet.create({
   },
   fullScreenBottomStatText: {
     color: '#fff',
-    fontSize: 14,
+    fontSize: Platform.OS === 'android' ? 12 : 14,
     fontWeight: '500',
   },
   fullScreenAnalyticsButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: Platform.OS === 'android' ? 4 : 6,
   },
   fullScreenAnalyticsText: {
     color: '#fff',
-    fontSize: 14,
+    fontSize: Platform.OS === 'android' ? 12 : 14,
     fontWeight: '500',
   },
   fullScreenActionButtons: {
@@ -1287,8 +1295,9 @@ const styles = StyleSheet.create({
   },
   fullScreenActionCount: {
     color: '#fff',
-    fontSize: 12,
+    fontSize: Platform.OS === 'android' ? 10 : 12,
     fontWeight: '600',
+    marginTop: Platform.OS === 'android' ? 3 : 4,
     textShadowColor: 'rgba(0,0,0,0.8)',
     textShadowOffset: { width: 1, height: 1 },
     textShadowRadius: 2,
@@ -1303,9 +1312,9 @@ const styles = StyleSheet.create({
   },
   menuModal: {
     backgroundColor: '#fff',
-    borderRadius: 12,
-    paddingVertical: 8,
-    minWidth: 200,
+    borderRadius: Platform.OS === 'android' ? 10 : 12,
+    paddingVertical: Platform.OS === 'android' ? 6 : 8,
+    minWidth: Platform.OS === 'android' ? 180 : 200,
     shadowColor: '#000',
     shadowOffset: {
       width: 0,
@@ -1318,12 +1327,12 @@ const styles = StyleSheet.create({
   menuItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-    gap: 12,
+    paddingHorizontal: Platform.OS === 'android' ? 16 : 20,
+    paddingVertical: Platform.OS === 'android' ? 12 : 14,
+    gap: Platform.OS === 'android' ? 10 : 12,
   },
   menuItemText: {
-    fontSize: 16,
+    fontSize: Platform.OS === 'android' ? 14 : 16,
     color: '#000',
     fontWeight: '500',
   },
@@ -1354,17 +1363,17 @@ const styles = StyleSheet.create({
     marginBottom: 24,
   },
   logoutModalTitle: {
-    fontSize: 22,
+    fontSize: Platform.OS === 'android' ? 20 : 22,
     fontWeight: '700',
     color: '#000',
-    marginTop: 12,
-    marginBottom: 8,
+    marginTop: Platform.OS === 'android' ? 10 : 12,
+    marginBottom: Platform.OS === 'android' ? 6 : 8,
   },
   logoutModalMessage: {
-    fontSize: 14,
+    fontSize: Platform.OS === 'android' ? 12 : 14,
     color: '#666',
     textAlign: 'center',
-    lineHeight: 20,
+    lineHeight: Platform.OS === 'android' ? 18 : 20,
   },
   logoutModalButtons: {
     flexDirection: 'row',
@@ -1372,8 +1381,8 @@ const styles = StyleSheet.create({
   },
   logoutModalButton: {
     flex: 1,
-    paddingVertical: 14,
-    borderRadius: 8,
+    paddingVertical: Platform.OS === 'android' ? 12 : 14,
+    borderRadius: Platform.OS === 'android' ? 6 : 8,
     alignItems: 'center',
   },
   logoutCancelButton: {
@@ -1385,7 +1394,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#ff3b30',
   },
   logoutModalButtonText: {
-    fontSize: 16,
+    fontSize: Platform.OS === 'android' ? 14 : 16,
     fontWeight: '600',
   },
   logoutConfirmText: {
@@ -1413,19 +1422,19 @@ const styles = StyleSheet.create({
   },
   imageModalButtons: {
     position: 'absolute',
-    bottom: 100,
+    bottom: Platform.OS === 'android' ? 80 : 100,
     flexDirection: 'row',
-    gap: 16,
-    paddingHorizontal: 20,
+    gap: Platform.OS === 'android' ? 12 : 16,
+    paddingHorizontal: Platform.OS === 'android' ? 16 : 20,
   },
   imageModalButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    borderRadius: 8,
-    gap: 8,
+    paddingVertical: Platform.OS === 'android' ? 10 : 12,
+    paddingHorizontal: Platform.OS === 'android' ? 20 : 24,
+    borderRadius: Platform.OS === 'android' ? 6 : 8,
+    gap: Platform.OS === 'android' ? 6 : 8,
   },
   changeImageButton: {
     backgroundColor: '#20D5EC',
@@ -1435,7 +1444,7 @@ const styles = StyleSheet.create({
   },
   imageModalButtonText: {
     color: 'white',
-    fontSize: 16,
+    fontSize: Platform.OS === 'android' ? 14 : 16,
     fontWeight: '600',
   },
   closeImageModalButton: {
@@ -1451,28 +1460,28 @@ const styles = StyleSheet.create({
   },
   uploadPreviewContainer: {
     position: 'absolute',
-    bottom: 180,
+    bottom: Platform.OS === 'android' ? 160 : 180,
     backgroundColor: 'rgba(0, 0, 0, 0.8)',
-    borderRadius: 12,
-    padding: 16,
+    borderRadius: Platform.OS === 'android' ? 10 : 12,
+    padding: Platform.OS === 'android' ? 12 : 16,
     alignItems: 'center',
     width: width * 0.8,
   },
   uploadPreviewImage: {
-    width: 200,
-    height: 200,
-    borderRadius: 100,
-    marginBottom: 16,
+    width: Platform.OS === 'android' ? 180 : 200,
+    height: Platform.OS === 'android' ? 180 : 200,
+    borderRadius: Platform.OS === 'android' ? 90 : 100,
+    marginBottom: Platform.OS === 'android' ? 12 : 16,
   },
   uploadPreviewButtons: {
     flexDirection: 'row',
     gap: 12,
   },
   uploadPreviewButton: {
-    paddingVertical: 10,
-    paddingHorizontal: 20,
-    borderRadius: 8,
-    minWidth: 100,
+    paddingVertical: Platform.OS === 'android' ? 8 : 10,
+    paddingHorizontal: Platform.OS === 'android' ? 16 : 20,
+    borderRadius: Platform.OS === 'android' ? 6 : 8,
+    minWidth: Platform.OS === 'android' ? 90 : 100,
     alignItems: 'center',
   },
   cancelUploadButton: {
@@ -1483,7 +1492,7 @@ const styles = StyleSheet.create({
   },
   uploadPreviewButtonText: {
     color: 'white',
-    fontSize: 16,
+    fontSize: Platform.OS === 'android' ? 14 : 16,
     fontWeight: '600',
   },
 });

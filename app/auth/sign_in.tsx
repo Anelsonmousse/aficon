@@ -1,5 +1,5 @@
 import { buildApiUrl } from '@/constants/api';
-import { MaterialIcons } from '@expo/vector-icons';
+import { FontAwesome, MaterialIcons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
@@ -72,7 +72,13 @@ export default function SignIn() {
         }
 
         setIsLoading(false);
-        router.replace('/(tabs)');
+        
+        // Check if username is null - if so, navigate to birthday to complete profile
+        if (!data.user_name || data.user_name === null) {
+          router.replace('/auth/birthday');
+        } else {
+          router.replace('/(tabs)');
+        }
       } else {
         setIsLoading(false);
         // Handle different error status codes
@@ -95,20 +101,21 @@ export default function SignIn() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
+      <View style={styles.header}>
+        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
+          <MaterialIcons name="close" size={24} color="black" />
+        </TouchableOpacity>
+        <Text style={styles.headerTitle}>Log in</Text>
+        <TouchableOpacity>
+          <MaterialIcons name="help-outline" size={24} color="black" />
+        </TouchableOpacity>
+      </View>
+
       <KeyboardAvoidingView 
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.keyboardView}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
       >
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-            <MaterialIcons name="close" size={24} color="black" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Log in</Text>
-          <TouchableOpacity>
-            <MaterialIcons name="help-outline" size={24} color="black" />
-          </TouchableOpacity>
-        </View>
-
         <View style={styles.content}>
           <View style={styles.formContainer}>
             <Text style={styles.label}>Email</Text>
@@ -167,16 +174,27 @@ export default function SignIn() {
                 <Text style={styles.loginButtonText}>Log in</Text>
               )}
             </TouchableOpacity>
-          </View>
 
-          <View style={styles.footer}>
-            <Text style={styles.footerText}>Don't have an account? </Text>
-            <TouchableOpacity onPress={() => router.push('/auth/sign_up')}>
-              <Text style={styles.signUpText}>Sign up</Text>
+            <View style={styles.dividerContainer}>
+              <View style={styles.line} />
+              <Text style={styles.orText}>OR</Text>
+              <View style={styles.line} />
+            </View>
+
+            <TouchableOpacity style={styles.googleButton} disabled={isLoading}>
+              <FontAwesome name="google" size={20} color="#DB4437" />
+              <Text style={styles.googleButtonText}>Continue with Google</Text>
             </TouchableOpacity>
           </View>
         </View>
       </KeyboardAvoidingView>
+
+      <View style={styles.footer}>
+        <Text style={styles.footerText}>Don't have an account? </Text>
+        <TouchableOpacity onPress={() => router.push('/auth/sign_up')}>
+          <Text style={styles.signUpText}>Sign up</Text>
+        </TouchableOpacity>
+      </View>
     </SafeAreaView>
   );
 }
@@ -188,6 +206,7 @@ const styles = StyleSheet.create({
   },
   keyboardView: {
     flex: 1,
+    paddingBottom: 80,
   },
   header: {
     flexDirection: 'row',
@@ -312,12 +331,34 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: '#000',
   },
+  googleButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#ddd',
+    borderRadius: 8,
+    padding: 14,
+    backgroundColor: 'white',
+    marginBottom: 20,
+  },
+  googleButtonText: {
+    marginLeft: 8,
+    fontSize: 16,
+    fontWeight: '500',
+    color: '#000',
+  },
   footer: {
     flexDirection: 'row',
     justifyContent: 'center',
     paddingVertical: 20,
     borderTopWidth: 1,
     borderTopColor: '#f0f0f0',
+    backgroundColor: 'white',
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
   },
   footerText: {
     fontSize: 14,

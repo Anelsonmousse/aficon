@@ -73,12 +73,6 @@ export default function Birthday() {
 
   return (
     <SafeAreaView style={[styles.container, dynamicStyles.container]} edges={['top']}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <MaterialIcons name="arrow-back" size={24} color={isDark ? '#fff' : '#000'} />
-        </TouchableOpacity>
-      </View>
-
       <View style={styles.content}>
         <View style={styles.titleContainer}>
           <Text style={[styles.title, dynamicStyles.title]}>When's your birthday?</Text>

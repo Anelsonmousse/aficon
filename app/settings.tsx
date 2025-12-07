@@ -1,17 +1,19 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, useColorScheme, View } from 'react-native';
+import { useState, useEffect } from 'react';
+import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useTheme } from '@/contexts/ThemeContext';
+
+type ThemeOption = 'system' | 'light' | 'dark';
 
 export default function SettingsScreen() {
   const router = useRouter();
-  const colorScheme = useColorScheme();
-  const isDark = colorScheme === 'dark';
+  const { themePreference, setThemePreference, effectiveTheme } = useTheme();
+  const isDark = effectiveTheme === 'dark';
   
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [emailNotifications, setEmailNotifications] = useState(false);
-  const [darkModeEnabled, setDarkModeEnabled] = useState(isDark);
 
   const dynamicStyles = {
     safeArea: { backgroundColor: isDark ? '#000' : '#fff' },
@@ -57,12 +59,25 @@ export default function SettingsScreen() {
       title: 'Appearance',
       items: [
         {
+          id: 'system',
+          title: 'System Settings',
+          subtext: 'Follow device theme',
+          type: 'option',
+          value: themePreference === 'system',
+        },
+        {
+          id: 'light',
+          title: 'Light Mode',
+          subtext: 'Always use light theme',
+          type: 'option',
+          value: themePreference === 'light',
+        },
+        {
           id: 'dark',
           title: 'Dark Mode',
-          subtext: 'Use dark theme',
-          type: 'switch',
-          value: darkModeEnabled,
-          onToggle: setDarkModeEnabled,
+          subtext: 'Always use dark theme',
+          type: 'option',
+          value: themePreference === 'dark',
         },
       ],
     },
@@ -137,6 +152,9 @@ export default function SettingsScreen() {
                     onPress={() => {
                       if (item.type === 'arrow') {
                         // Handle navigation
+                      } else if (item.type === 'option' && item.id) {
+                        // Handle theme selection
+                        setThemePreference(item.id as ThemeOption);
                       }
                     }}
                   >
@@ -154,6 +172,16 @@ export default function SettingsScreen() {
                           trackColor={{ false: isDark ? '#333' : '#e0e0e0', true: '#20D5EC' }}
                           thumbColor={item.value ? '#fff' : '#f4f3f4'}
                         />
+                      )}
+                      {item.type === 'option' && (
+                        <View style={[
+                          styles.radioButton,
+                          { borderColor: item.value ? '#20D5EC' : (isDark ? '#666' : '#999') }
+                        ]}>
+                          {item.value && (
+                            <View style={[styles.radioButtonInner, { backgroundColor: '#20D5EC' }]} />
+                          )}
+                        </View>
                       )}
                       {item.type === 'arrow' && (
                         <Ionicons name="chevron-forward" size={20} color={isDark ? '#666' : '#999'} />
@@ -248,6 +276,19 @@ const styles = StyleSheet.create({
   },
   settingItemRight: {
     marginLeft: 12,
+  },
+  radioButton: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 2,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  radioButtonInner: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
   },
 });
 

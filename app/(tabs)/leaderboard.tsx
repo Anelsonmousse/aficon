@@ -1,10 +1,36 @@
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Dimensions, FlatList, Image, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme } from 'react-native';
+import { ActivityIndicator, Dimensions, FlatList, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { buildApiUrl } from '../../constants/api';
 
 const { width } = Dimensions.get('window');
+
+interface Category {
+  id: number;
+  name: string;
+  media: string;
+  video_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+interface CategoriesResponse {
+  data: Category[];
+  total_count: number;
+}
+
+// Helper function to format video count
+const formatVideoCount = (count: number): string => {
+  if (count >= 1000000) {
+    return `${(count / 1000000).toFixed(1)}M`;
+  } else if (count >= 1000) {
+    return `${(count / 1000).toFixed(1)}K`;
+  }
+  return count.toString();
+};
 
 const leaderboardData = {
   topCreators: [
@@ -167,16 +193,6 @@ const leaderboardData = {
       badge: 'rising',
     },
   ],
-  categories: [
-    { id: '1', name: 'Dance', icon: '🕺' },
-    { id: '2', name: 'Comedy', icon: '😂' },
-    { id: '3', name: 'Beauty', icon: '💄' },
-    { id: '4', name: 'Cooking', icon: '👨‍🍳' },
-    { id: '5', name: 'Fitness', icon: '💪' },
-    { id: '6', name: 'Gaming', icon: '🎮' },
-    { id: '7', name: 'Music', icon: '🎵' },
-    { id: '8', name: 'Education', icon: '📚' },
-  ],
   myRank: {
     rank: 12457,
     username: '@your_username',
@@ -194,8 +210,10 @@ const leaderboardTypes = ['Top Creators', 'Categories'];
 export default function LeaderboardScreen() {
   const [activeTimeFrame, setActiveTimeFrame] = useState('This Week');
   const [activeLeaderboardType, setActiveLeaderboardType] = useState('Top Creators');
-  const [selectedCategory, setSelectedCategory] = useState(null);
+  const [selectedCategory, setSelectedCategory] = useState<number | null>(null);
   const [timeLeft, setTimeLeft] = useState({ days: 0, hours: 0, minutes: 0, seconds: 0 });
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [isLoadingCategories, setIsLoadingCategories] = useState(true);
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
 
@@ -228,6 +246,41 @@ export default function LeaderboardScreen() {
 
     return () => clearInterval(interval);
   }, []);
+
+  // Fetch categories from API
+  useEffect(() => {
+    fetchCategories();
+  }, []);
+
+  const fetchCategories = async () => {
+    try {
+      setIsLoadingCategories(true);
+
+      // Fetch categories from API
+      const url = `${buildApiUrl('api/categories/')}?limit=20&offset=0`;
+      const response = await fetch(url, {
+        method: 'GET',
+        headers: {
+          'accept': 'application/json',
+        },
+      });
+
+      const data: CategoriesResponse = await response.json();
+
+      if (response.ok) {
+        setCategories(data.data || []);
+      } else {
+        const errorMsg = typeof data === 'string' ? data : (data as any).message || 'Failed to load categories';
+        console.error('Error loading categories:', errorMsg);
+        setCategories([]);
+      }
+    } catch (error) {
+      console.error('Error fetching categories:', error);
+      setCategories([]);
+    } finally {
+      setIsLoadingCategories(false);
+    }
+  };
 
   const renderRankBadge = (rank: number, badgeType: string | null) => {
     if (badgeType === 'top1') {
@@ -283,10 +336,6 @@ export default function LeaderboardScreen() {
             <Text style={[styles.creatorStat, dynamicStyles.creatorStat]}>•</Text>
             <Text style={[styles.creatorStat, dynamicStyles.creatorStat]}>{item.likes} likes</Text>
           </View>
-          <View style={styles.growthContainer}>
-            <Ionicons name="trending-up" size={12} color="#4CAF50" />
-            <Text style={styles.growthText}>{item.growth} this week</Text>
-          </View>
         </View>
       </View>
       <Pressable 
@@ -305,25 +354,45 @@ export default function LeaderboardScreen() {
     </Pressable>
   );
 
-  const renderCategoryGrid = () => (
-    <View style={styles.categoriesGrid}>
-      {leaderboardData.categories.map((category) => (
-        <Pressable 
-          key={category.id}
-          style={[
-            styles.categoryCard,
-            { backgroundColor: isDark ? '#1a1a1a' : '#f8f8f8', borderColor: isDark ? '#333' : '#f0f0f0' },
-            selectedCategory === category.id && styles.selectedCategoryCard
-          ]}
-          onPress={() => setSelectedCategory(category.id as any)}
-        >
-          <Text style={styles.categoryIcon}>{category.icon}</Text>
-          <Text style={[styles.categoryName, dynamicStyles.categoryName]}>{category.name}</Text>
-          <Text style={[styles.categoryCount, dynamicStyles.categoryCount]}>245 creators</Text>
-        </Pressable>
-      ))}
-    </View>
-  );
+  const renderCategoryGrid = () => {
+    if (isLoadingCategories) {
+      return (
+        <View style={styles.categoriesGrid}>
+          <ActivityIndicator size="large" color="#20D5EC" />
+        </View>
+      );
+    }
+
+    if (categories.length === 0) {
+      return (
+        <View style={styles.categoriesGrid}>
+          <Text style={[styles.categoryCount, dynamicStyles.categoryCount]}>No categories available</Text>
+        </View>
+      );
+    }
+
+    return (
+      <View style={styles.categoriesGrid}>
+        {categories.map((category) => (
+          <Pressable 
+            key={category.id}
+            style={[
+              styles.categoryCard,
+              { backgroundColor: isDark ? '#1a1a1a' : '#f8f8f8', borderColor: isDark ? '#333' : '#f0f0f0' },
+              selectedCategory === category.id && styles.selectedCategoryCard
+            ]}
+            onPress={() => setSelectedCategory(category.id)}
+          >
+            <Text style={styles.categoryIcon}>📁</Text>
+            <Text style={[styles.categoryName, dynamicStyles.categoryName]}>{category.name}</Text>
+            <Text style={[styles.categoryCount, dynamicStyles.categoryCount]}>
+              {formatVideoCount(category.video_count)} videos
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+    );
+  };
 
 
   const renderCountdownTimer = () => (
@@ -490,7 +559,7 @@ export default function LeaderboardScreen() {
                 <View style={styles.podiumColumn}>
                   <View style={[styles.podiumItem, styles.podiumFirst]}>
                     <View style={styles.podiumBadge}>
-                      <Ionicons name="trophy" size={24} color="#FFD700" />
+                      <Ionicons name="trophy" size={Platform.OS === 'android' ? 20 : 24} color="#FFD700" />
                     </View>
                     <Image 
                       source={{ uri: leaderboardData.topCreators[0].profilePic }} 
@@ -573,7 +642,7 @@ const styles = StyleSheet.create({
     padding: 4,
   },
   headerTitle: {
-    fontSize: 18,
+    fontSize: Platform.OS === 'android' ? 16 : 18,
     fontWeight: 'bold',
     color: '#000',
   },
@@ -594,7 +663,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#20D5EC',
   },
   timeFrameText: {
-    fontSize: 14,
+    fontSize: Platform.OS === 'android' ? 11 : 14,
     fontWeight: '600',
     color: '#666',
   },
@@ -614,7 +683,7 @@ const styles = StyleSheet.create({
   },
   activeLeaderboardTypeButton: {},
   leaderboardTypeText: {
-    fontSize: 14,
+    fontSize: Platform.OS === 'android' ? 12 : 14,
     fontWeight: '600',
     color: '#666',
   },
@@ -643,12 +712,12 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   myRankTitle: {
-    fontSize: 16,
+    fontSize: Platform.OS === 'android' ? 14 : 16,
     fontWeight: 'bold',
     color: '#000',
   },
   myRankNumber: {
-    fontSize: 16,
+    fontSize: Platform.OS === 'android' ? 14 : 16,
     fontWeight: 'bold',
     color: '#20D5EC',
   },
@@ -666,13 +735,13 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   myRankName: {
-    fontSize: 16,
+    fontSize: Platform.OS === 'android' ? 14 : 16,
     fontWeight: 'bold',
     color: '#000',
     marginBottom: 2,
   },
   myRankUsername: {
-    fontSize: 14,
+    fontSize: Platform.OS === 'android' ? 12 : 14,
     color: '#666',
     marginBottom: 4,
   },
@@ -681,7 +750,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   myRankStat: {
-    fontSize: 12,
+    fontSize: Platform.OS === 'android' ? 11 : 12,
     color: '#666',
     marginRight: 4,
   },
@@ -694,7 +763,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   myRankGrowthText: {
-    fontSize: 12,
+    fontSize: Platform.OS === 'android' ? 11 : 12,
     color: '#4CAF50',
     fontWeight: '600',
     marginLeft: 4,
@@ -705,23 +774,24 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   sectionTitle: {
-    fontSize: 16,
+    fontSize: Platform.OS === 'android' ? 14 : 16,
     fontWeight: 'bold',
     color: '#000',
     marginBottom: 20,
   },
   countdownContainer: {
     backgroundColor: '#20D5EC',
-    paddingVertical: 24,
-    paddingHorizontal: 16,
+    paddingVertical: Platform.OS === 'android' ? 36 : 24,
+    paddingHorizontal: Platform.OS === 'android' ? 12 : 16,
     alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: Platform.OS === 'android' ? 12 : 16,
+    borderRadius: Platform.OS === 'android' ? 16 : 20,
   },
   countdownTitle: {
-    fontSize: 16,
+    fontSize: Platform.OS === 'android' ? 12 : 16,
     fontWeight: '600',
     color: '#fff',
-    marginBottom: 16,
+    marginBottom: Platform.OS === 'android' ? 12 : 16,
   },
   countdownRow: {
     flexDirection: 'row',
@@ -730,91 +800,91 @@ const styles = StyleSheet.create({
   },
   countdownItem: {
     alignItems: 'center',
-    minWidth: 60,
+    minWidth: Platform.OS === 'android' ? 50 : 60,
   },
   countdownValue: {
-    fontSize: 32,
+    fontSize: Platform.OS === 'android' ? 24 : 32,
     fontWeight: 'bold',
     color: '#fff',
-    marginBottom: 4,
+    marginBottom: Platform.OS === 'android' ? 3 : 4,
   },
   countdownLabel: {
-    fontSize: 12,
+    fontSize: Platform.OS === 'android' ? 10 : 12,
     color: '#fff',
     opacity: 0.9,
     fontWeight: '500',
   },
   countdownSeparator: {
-    fontSize: 24,
+    fontSize: Platform.OS === 'android' ? 18 : 24,
     fontWeight: 'bold',
     color: '#fff',
-    marginHorizontal: 8,
-    marginTop: -16,
+    marginHorizontal: Platform.OS === 'android' ? 6 : 8,
+    marginTop: Platform.OS === 'android' ? -12 : -16,
   },
   podium: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'flex-end',
-    marginBottom: 24,
+    marginBottom: Platform.OS === 'android' ? 12 : 24,
   },
   podiumColumn: {
     alignItems: 'center',
-    marginHorizontal: 6,
+    marginHorizontal: Platform.OS === 'android' ? 4 : 6,
   },
   podiumItem: {
     alignItems: 'center',
-    padding: 16,
-    borderRadius: 16,
+    padding: Platform.OS === 'android' ? 12 : 16,
+    borderRadius: Platform.OS === 'android' ? 12 : 16,
     justifyContent: 'flex-end',
   },
   podiumFirst: {
-    height: 210,
+    height: Platform.OS === 'android' ? 160 : 210,
     backgroundColor: '#fff8e1',
-    borderWidth: 3,
+    borderWidth: Platform.OS === 'android' ? 2 : 3,
     borderColor: '#FFD700',
     justifyContent: 'flex-start',
   },
   podiumSecond: {
-    height: 190,
+    height: Platform.OS === 'android' ? 145 : 190,
     backgroundColor: '#f5f5f5',
-    borderWidth: 3,
+    borderWidth: Platform.OS === 'android' ? 2 : 3,
     borderColor: '#C0C0C0',
   },
   podiumThird: {
-    height: 170,
+    height: Platform.OS === 'android' ? 130 : 170,
     backgroundColor: '#f3e5d8',
-    borderWidth: 3,
+    borderWidth: Platform.OS === 'android' ? 2 : 3,
     borderColor: '#CD7F32',
   },
   podiumBadge: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: Platform.OS === 'android' ? 32 : 40,
+    height: Platform.OS === 'android' ? 32 : 40,
+    borderRadius: Platform.OS === 'android' ? 16 : 20,
     backgroundColor: 'rgba(255,255,255,0.9)',
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 12,
+    marginBottom: Platform.OS === 'android' ? 8 : 12,
   },
   podiumRank: {
-    fontSize: 18,
+    fontSize: Platform.OS === 'android' ? 16 : 18,
     fontWeight: 'bold',
     color: '#000',
   },
   podiumImage: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    marginBottom: 6,
+    width: Platform.OS === 'android' ? 65 : 80,
+    height: Platform.OS === 'android' ? 65 : 80,
+    borderRadius: Platform.OS === 'android' ? 32.5 : 40,
+    marginBottom: Platform.OS === 'android' ? 4 : 6,
   },
   podiumName: {
-    fontSize: 16,
+    fontSize: Platform.OS === 'android' ? 14 : 16,
     fontWeight: 'bold',
     color: '#000',
     marginBottom: 6,
     marginTop: 6,
   },
   podiumStats: {
-    fontSize: 14,
+    fontSize: Platform.OS === 'android' ? 12 : 14,
     color: '#666',
     fontWeight: '600',
   },
@@ -824,7 +894,7 @@ const styles = StyleSheet.create({
     paddingTop: 0,
   },
   listSectionTitle: {
-    fontSize: 16,
+    fontSize: Platform.OS === 'android' ? 14 : 16,
     fontWeight: 'bold',
     color: '#000',
     marginBottom: 16,
@@ -834,7 +904,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   creatorsList: {
-    paddingHorizontal: 6,
+    paddingHorizontal: Platform.OS === 'android' ? 2 : 6,
   },
   creatorCard: {
     flexDirection: 'row',
@@ -870,16 +940,16 @@ const styles = StyleSheet.create({
     backgroundColor: '#ffe6eb',
   },
   rankNumber: {
-    width: 32,
-    height: 32,
+    width: Platform.OS === 'android' ? 24 : 32,
+    height: Platform.OS === 'android' ? 24 : 32,
     borderRadius: 16,
     backgroundColor: '#f8f8f8',
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 12,
+    marginRight: 6,
   },
   rankNumberText: {
-    fontSize: 14,
+    fontSize: Platform.OS === 'android' ? 10 : 14,
     fontWeight: 'bold',
     color: '#666',
   },
@@ -898,7 +968,7 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   creatorName: {
-    fontSize: 16,
+    fontSize: Platform.OS === 'android' ? 12 : 16,
     fontWeight: 'bold',
     color: '#000',
     marginRight: 4,
@@ -906,7 +976,7 @@ const styles = StyleSheet.create({
   verifiedBadge: {
   },
   creatorUsername: {
-    fontSize: 14,
+    fontSize: Platform.OS === 'android' ? 10 : 14,
     color: '#666',
     marginBottom: 4,
   },
@@ -916,7 +986,7 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   creatorStat: {
-    fontSize: 12,
+    fontSize: Platform.OS === 'android' ? 10 : 12,
     color: '#666',
     marginRight: 4,
   },
@@ -925,7 +995,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   growthText: {
-    fontSize: 12,
+    fontSize: Platform.OS === 'android' ? 11 : 12,
     color: '#4CAF50',
     fontWeight: '600',
     marginLeft: 4,
@@ -942,7 +1012,7 @@ const styles = StyleSheet.create({
     borderColor: '#ccc',
   },
   followButtonText: {
-    fontSize: 14,
+    fontSize: Platform.OS === 'android' ? 12 : 14,
     fontWeight: '600',
     color: '#fff',
   },
@@ -970,17 +1040,17 @@ const styles = StyleSheet.create({
     borderColor: '#20D5EC',
   },
   categoryIcon: {
-    fontSize: 32,
+    fontSize: Platform.OS === 'android' ? 28 : 32,
     marginBottom: 8,
   },
   categoryName: {
-    fontSize: 16,
+    fontSize: Platform.OS === 'android' ? 14 : 16,
     fontWeight: 'bold',
     color: '#000',
     marginBottom: 4,
   },
   categoryCount: {
-    fontSize: 12,
+    fontSize: Platform.OS === 'android' ? 11 : 12,
     color: '#666',
   },
   infoSection: {
@@ -995,7 +1065,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   infoText: {
-    fontSize: 14,
+    fontSize: Platform.OS === 'android' ? 12 : 14,
     color: '#666',
     marginLeft: 8,
   },

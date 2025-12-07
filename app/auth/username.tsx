@@ -1,8 +1,10 @@
 // app/auth/username.tsx
-import { MaterialIcons } from '@expo/vector-icons';
+import { buildApiUrl } from '@/constants/api';
+import { Ionicons, MaterialIcons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
-import { StyleSheet, Text, TextInput, TouchableOpacity, useColorScheme, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, useColorScheme, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 export default function Username() {
@@ -11,6 +13,9 @@ export default function Username() {
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
   const [username, setUsername] = useState('');
+  const [isAvailable, setIsAvailable] = useState<boolean | null>(null);
+  const [isChecking, setIsChecking] = useState(false);
+  const checkTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Get params from previous screens
   const firstName = params.firstName as string;
@@ -31,10 +36,95 @@ export default function Username() {
       borderColor: isDark ? '#333' : '#ddd',
       color: isDark ? '#fff' : '#000',
     },
+    inputContainer: {
+      borderColor: isAvailable === true ? '#4CAF50' : isAvailable === false ? '#ff3b30' : (isDark ? '#333' : '#ddd'),
+    },
   };
 
+  const checkUsernameAvailability = async (usernameToCheck: string) => {
+    if (usernameToCheck.length < 5) {
+      setIsAvailable(null);
+      setIsChecking(false);
+      return;
+    }
+
+    setIsChecking(true);
+    try {
+      // Get access token from AsyncStorage
+      const accessToken = await AsyncStorage.getItem('accessToken');
+      
+      if (!accessToken) {
+        setIsAvailable(false);
+        setIsChecking(false);
+        return;
+      }
+
+      const encodedUsername = encodeURIComponent(usernameToCheck);
+      const url = buildApiUrl(`api/user/user_name/${encodedUsername}/`);
+      
+      const response = await fetch(url, {
+        method: 'GET',
+        headers: {
+          'accept': 'application/json',
+          'Authorization': `Bearer ${accessToken}`,
+        },
+      });
+
+      const data = await response.json();
+      
+      // API returns true if username is available, false if taken
+      if (response.ok) {
+        // If response is a boolean
+        if (typeof data === 'boolean') {
+          setIsAvailable(data); // true = available, false = taken
+        } 
+        // If response is an object, check for available property
+        else if (typeof data === 'object' && data !== null) {
+          setIsAvailable(data.available === true || data.exists === false);
+        }
+        else {
+          // Default to available if response is unexpected
+          setIsAvailable(true);
+        }
+      } else {
+        // If API returns error, assume username is taken
+        setIsAvailable(false);
+      }
+    } catch (error) {
+      console.error('Error checking username availability:', error);
+      setIsAvailable(false);
+    } finally {
+      setIsChecking(false);
+    }
+  };
+
+  useEffect(() => {
+    // Clear previous timeout
+    if (checkTimeoutRef.current) {
+      clearTimeout(checkTimeoutRef.current);
+    }
+
+    // Reset availability if username is less than 5 characters
+    if (username.length < 5) {
+      setIsAvailable(null);
+      setIsChecking(false);
+      return;
+    }
+
+    // Debounce the API call
+    checkTimeoutRef.current = setTimeout(() => {
+      checkUsernameAvailability(username);
+    }, 500); // Wait 500ms after user stops typing
+
+    return () => {
+      if (checkTimeoutRef.current) {
+        clearTimeout(checkTimeoutRef.current);
+      }
+    };
+  }, [username]);
+
   const handleNext = () => {
-    if (username.trim()) {
+    if (username.trim().length >= 5 && isAvailable === true) {
       router.push({
         pathname: '/auth/gender',
         params: {
@@ -48,10 +138,14 @@ export default function Username() {
           dob,
         },
       });
-    } else {
-      alert('Please enter a username');
+    } else if (username.trim().length < 5) {
+      alert('Username must be at least 5 characters');
+    } else if (isAvailable === false) {
+      alert('This username is already taken. Please choose another one.');
     }
   };
+
+  const isButtonDisabled = username.trim().length < 5 || isAvailable !== true || isChecking;
 
   return (
     <SafeAreaView style={[styles.container, dynamicStyles.container]} edges={['top']}>
@@ -69,18 +163,43 @@ export default function Username() {
           This can be anything you like and can be changed later. If you skip this step, you will automatically be assigned a default nickname.
         </Text>
 
-        <TextInput
-          style={[styles.input, dynamicStyles.input]}
-          placeholder="Add your nickname"
-          placeholderTextColor={isDark ? '#666' : '#999'}
-          value={username}
-          onChangeText={setUsername}
-          autoCapitalize="none"
-          autoCorrect={false}
-        />
+        <View style={styles.inputWrapper}>
+          <TextInput
+            style={[styles.input, dynamicStyles.input, dynamicStyles.inputContainer]}
+            placeholder="Add your nickname"
+            placeholderTextColor={isDark ? '#666' : '#999'}
+            value={username}
+            onChangeText={setUsername}
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+          {username.length >= 5 && (
+            <View style={styles.validationIcon}>
+              {isChecking ? (
+                <ActivityIndicator size="small" color="#20D5EC" />
+              ) : isAvailable === true ? (
+                <Ionicons name="checkmark-circle" size={24} color="#4CAF50" />
+              ) : isAvailable === false ? (
+                <Ionicons name="close-circle" size={24} color="#ff3b30" />
+              ) : null}
+            </View>
+          )}
+        </View>
 
-        <TouchableOpacity style={styles.nextButton} onPress={handleNext}>
-          <Text style={styles.nextButtonText}>Continue</Text>
+        <TouchableOpacity 
+          style={[
+            styles.nextButton, 
+            isButtonDisabled && styles.nextButtonDisabled
+          ]} 
+          onPress={handleNext}
+          disabled={isButtonDisabled}
+        >
+          <Text style={[
+            styles.nextButtonText,
+            isButtonDisabled && styles.nextButtonTextDisabled
+          ]}>
+            Continue
+          </Text>
         </TouchableOpacity>
       </View>
     </SafeAreaView>
@@ -118,15 +237,25 @@ const styles = StyleSheet.create({
     marginBottom: 40,
     fontWeight: '500',
   },
+  inputWrapper: {
+    position: 'relative',
+    marginBottom: 30,
+  },
   input: {
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: '#ddd',
     borderRadius: 8,
     paddingVertical: 16,
     paddingHorizontal: 16,
+    paddingRight: 50,
     fontSize: 16,
-    marginBottom: 30,
     backgroundColor: '#fff',
+  },
+  validationIcon: {
+    position: 'absolute',
+    right: 12,
+    top: '50%',
+    transform: [{ translateY: -12 }],
   },
   nextButton: {
     backgroundColor: '#20D5EC',
@@ -134,12 +263,19 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     alignItems: 'center',
   },
+  nextButtonDisabled: {
+    backgroundColor: '#ccc',
+    opacity: 0.6,
+  },
   nextButtonText: {
     color: 'white',
     fontSize: 16,
     fontWeight: '600',
   },
-    backButton: {
+  nextButtonTextDisabled: {
+    color: '#999',
+  },
+  backButton: {
     padding: 8,
   },
 });

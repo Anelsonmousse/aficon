@@ -1,14 +1,14 @@
 import { buildApiUrl } from '@/constants/api';
 import { FontAwesome, MaterialIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { ActivityIndicator, Alert, Dimensions, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 
 const { width, height } = Dimensions.get('window');
 
 type SignUpProps = {
     visible: boolean;
-    onClose: () => void;
+    onClose?: () => void;
     onSignInPress?: () => void; 
 };
 
@@ -18,10 +18,14 @@ export default function SignUp({ visible, onClose, onSignInPress }: SignUpProps)
     const [showEmailExistsModal, setShowEmailExistsModal] = useState(false);
 
     const signIn = () => {
-        onClose(); 
+        if (onClose) {
+            onClose(); 
+        }
         if (onSignInPress) {
             onSignInPress(); 
         }
+        // Always navigate to sign in page
+        router.push('/auth/sign_in');
     };
 
     const handleContinue = async () => {
@@ -52,7 +56,9 @@ export default function SignUp({ visible, onClose, onSignInPress }: SignUpProps)
                 if (response.ok) {
                     // Success - OTP has been sent
                     setLoading(false);
-                    onClose();
+                    if (onClose) {
+                        onClose();
+                    }
                     router.push({
                         pathname: '/auth/otp_verify',
                         params: {
@@ -89,7 +95,7 @@ export default function SignUp({ visible, onClose, onSignInPress }: SignUpProps)
             visible={visible}
             animationType="slide"
             transparent={true}
-            onRequestClose={onClose}
+            onRequestClose={onClose || undefined}
         >
             <KeyboardAvoidingView
                 style={styles.modalOverlay}
@@ -98,10 +104,10 @@ export default function SignUp({ visible, onClose, onSignInPress }: SignUpProps)
             >
                 <View style={styles.modalContent}>
                     <View style={styles.header}>
-                        <TouchableOpacity onPress={onClose}>
+                        <TouchableOpacity onPress={() => onClose && onClose()}>
                             <MaterialIcons name="help-outline" size={24} color="grey" />
                         </TouchableOpacity>
-                        <TouchableOpacity onPress={onClose}>
+                        <TouchableOpacity onPress={() => onClose && onClose()}>
                             <MaterialIcons name="close" size={24} color="grey" />
                         </TouchableOpacity>
                     </View>
@@ -183,7 +189,9 @@ export default function SignUp({ visible, onClose, onSignInPress }: SignUpProps)
                                 style={styles.emailExistsSignInButton}
                                 onPress={() => {
                                     setShowEmailExistsModal(false);
-                                    onClose();
+                                    if (onClose) {
+                                        onClose();
+                                    }
                                     signIn();
                                 }}
                             >

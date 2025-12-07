@@ -2,7 +2,7 @@
  * API Configuration
  * Base URL for all API endpoints
  */
-export const API_BASE_URL = 'https://africon-service-68407376296.africa-south1.run.app/auth-api';
+export const API_BASE_URL = 'https://africon-service-68407376296.africa-south1.run.app/';
 
 /**
  * Storage Base URL for images and media files
@@ -11,13 +11,20 @@ export const STORAGE_BASE_URL = 'https://storage.googleapis.com/africon-artifact
 
 /**
  * Helper function to build full API endpoint URL
- * @param endpoint - The endpoint path (e.g., '/login', '/register')
+ * @param endpoint - The endpoint path (e.g., '/user/login', '/categories/')
  * @returns Full URL string
  */
 export const buildApiUrl = (endpoint: string): string => {
   // Remove leading slash if present to avoid double slashes
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint.slice(1) : endpoint;
-  return `${API_BASE_URL}/${cleanEndpoint}`;
+  
+  // If endpoint already includes api/, use it as-is
+  if (cleanEndpoint.startsWith('api/')) {
+    return `${API_BASE_URL}${cleanEndpoint}`;
+  }
+  
+  // Default: prepend api/ for all endpoints
+  return `${API_BASE_URL}api/${cleanEndpoint}`;
 };
 
 /**

@@ -7,7 +7,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Dimensions, FlatList, GestureResponderEvent, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableWithoutFeedback, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import SignUp from '../auth/sign_up';
-import SignInModal from '../auth/siign_in_modal';
 
 const { width, height } = Dimensions.get('window');
 
@@ -78,7 +77,6 @@ export default function HomeScreen() {
   const preloadingRef = useRef(new Set<string>());
 
  const [showSignUpModal, setShowSignUpModal] = useState(false);
-  const [showSignInModal, setShowSignInModal] = useState(false);
 
 
       useEffect(() => {
@@ -751,15 +749,6 @@ export default function HomeScreen() {
           onClose={() => setShowSignUpModal(false)}
           onSignInPress={() => {
             setShowSignUpModal(false);
-            setTimeout(() => setShowSignInModal(true), 100);
-          }}
-        />
-         <SignInModal 
-          visible={showSignInModal} 
-          onClose={() => setShowSignInModal(false)}
-          onSignUpPress={() => {
-            setShowSignInModal(false);
-            setTimeout(() => setShowSignUpModal(true), 100);
           }}
         />
       </View>
