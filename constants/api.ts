@@ -40,6 +40,31 @@ export const buildStorageUrl = (path: string): string => {
 };
 
 /**
+ * Helper function to convert Google Cloud Storage gs:// URLs to HTTPS URLs
+ * @param url - The URL (can be gs:// or already HTTPS)
+ * @returns HTTPS URL string
+ */
+export const convertGsUrlToHttps = (url: string): string => {
+  if (!url) return '';
+  
+  // If it's already an HTTPS URL, return as-is
+  if (url.startsWith('http://') || url.startsWith('https://')) {
+    return url;
+  }
+  
+  // If it's a gs:// URL, convert to HTTPS
+  if (url.startsWith('gs://')) {
+    // Remove gs:// prefix
+    const path = url.replace('gs://', '');
+    // Convert to HTTPS URL
+    return `https://storage.googleapis.com/${path}`;
+  }
+  
+  // If it's a relative path, assume it's from the storage bucket
+  return `${STORAGE_BASE_URL}/${url.startsWith('/') ? url.slice(1) : url}`;
+};
+
+/**
  * Common API endpoints
  * Add your endpoints here as you create them
  */

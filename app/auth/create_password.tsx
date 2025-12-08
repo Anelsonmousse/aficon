@@ -101,6 +101,20 @@ export default function Password() {
                         await AsyncStorage.setItem('userEmail', data.email);
                     }
                     
+                    // Store new user stats fields for quick access
+                    if (data.followers !== undefined) {
+                        await AsyncStorage.setItem('userFollowers', data.followers.toString());
+                    }
+                    if (data.following !== undefined) {
+                        await AsyncStorage.setItem('userFollowing', data.following.toString());
+                    }
+                    if (data.videos !== undefined) {
+                        await AsyncStorage.setItem('userVideos', data.videos.toString());
+                    }
+                    if (data.likes !== undefined) {
+                        await AsyncStorage.setItem('userLikes', data.likes.toString());
+                    }
+                    
                     console.log('User data and tokens stored successfully');
                 } catch (storageError) {
                     console.error('Error storing user data:', storageError);

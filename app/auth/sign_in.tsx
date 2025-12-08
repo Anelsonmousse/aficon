@@ -102,7 +102,7 @@ export default function SignIn() {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
+        <TouchableOpacity onPress={() => router.replace('/(tabs)')} style={styles.backButton}>
           <MaterialIcons name="close" size={24} color="black" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Log in</Text>

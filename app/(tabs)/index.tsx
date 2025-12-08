@@ -1,4 +1,6 @@
+import { convertGsUrlToHttps } from '@/constants/api';
 import { Feather, FontAwesome, Ionicons, MaterialIcons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useIsFocused } from '@react-navigation/native';
 import * as FileSystem from 'expo-file-system/legacy';
 import { useRouter } from 'expo-router';
@@ -64,6 +66,17 @@ const videoData = [
     saves: '21.5K',
     music: 'Travel Vibe - travel_diaries',
   },
+  {
+    id: '5',
+    userId: 'user5',
+    videoUrl: 'https://storage.googleapis.com/africon-artifacts/jobout/manifest.m3u8',
+    username: '@jobout_user',
+    caption: 'Check out this amazing content! 🎥 #video #content',
+    likes: '150.2K',
+    comments: '2.8K',
+    saves: '18.3K',
+    music: 'Original Sound - jobout_user',
+  },
 ];
 
 export default function HomeScreen() {
@@ -78,13 +91,35 @@ export default function HomeScreen() {
 
  const [showSignUpModal, setShowSignUpModal] = useState(false);
 
+  // Check if user is logged in before showing sign up modal
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
 
-      useEffect(() => {
-    const timer = setTimeout(() => {
-      setShowSignUpModal(true);
-    }, 1000);
+    const checkLoginStatus = async () => {
+      try {
+        const accessToken = await AsyncStorage.getItem('accessToken');
+        
+        // Only show sign up modal if user is not logged in
+        if (!accessToken) {
+          timer = setTimeout(() => {
+            setShowSignUpModal(true);
+          }, 1000);
+        }
+      } catch (error) {
+        // If there's an error, show the modal anyway
+        timer = setTimeout(() => {
+          setShowSignUpModal(true);
+        }, 1000);
+      }
+    };
 
-    return () => clearTimeout(timer);
+    checkLoginStatus();
+
+    return () => {
+      if (timer) {
+        clearTimeout(timer);
+      }
+    };
   }, []);
   
   // Calculate nav bar height once at parent level for consistency
@@ -94,6 +129,13 @@ export default function HomeScreen() {
   useEffect(() => {
     if (currentVideoIndex < videoData.length - 1) {
       const nextVideo = videoData[currentVideoIndex + 1];
+      const isHlsStream = nextVideo.videoUrl.includes('.m3u8');
+      
+      // Don't preload HLS streams - they should be streamed directly
+      if (isHlsStream) {
+        return;
+      }
+      
       const isAlreadyPreloading = preloadingRef.current.has(nextVideo.id);
       const isAlreadyCached = cachedVideos[nextVideo.id] || preloadedVideos[nextVideo.id];
       
@@ -116,8 +158,11 @@ export default function HomeScreen() {
         return;
       }
 
+      // Convert gs:// URLs to HTTPS for downloading
+      const videoUrl = convertGsUrlToHttps(video.videoUrl);
+
       const downloadResumable = FileSystem.createDownloadResumable(
-        video.videoUrl,
+        videoUrl,
         fileUri,
         {},
         (progress) => {
@@ -144,7 +189,6 @@ export default function HomeScreen() {
       }
       preloadingRef.current.delete(video.id);
     } catch (error) {
-      console.log('Preload error:', error);
       preloadingRef.current.delete(video.id);
     }
   };
@@ -154,8 +198,11 @@ export default function HomeScreen() {
       const fileName = `${video.id}_downloaded.mp4`;
       const fileUri = `${FileSystem.documentDirectory}${fileName}`;
       
+      // Convert gs:// URLs to HTTPS for downloading
+      const videoUrl = convertGsUrlToHttps(video.videoUrl);
+      
       const downloadResumable = FileSystem.createDownloadResumable(
-        video.videoUrl,
+        videoUrl,
         fileUri,
         {},
         (progress) => {
@@ -181,7 +228,6 @@ export default function HomeScreen() {
       }
     } catch (error) {
       alert('Download failed');
-      console.log('Download error:', error);
     }
   };
 
@@ -204,21 +250,67 @@ export default function HomeScreen() {
     const isManuallyPausedRef = useRef(false);
     const lastActiveIndexRef = useRef<number | null>(null);
     const touchStartX = useRef<number | null>(null);
-    
-    // Get preferred source (cached if available)
-    const preferredSource = preloadedVideos[item.id] || cachedVideos[item.id] || item.videoUrl;
+    const touchStartY = useRef<number | null>(null);
     
     // Lock the source once we've initialized - prevents restarts when cached version becomes available
-    const videoSource = useMemo(() => {
-      if (!lockedSourceRef.current) {
-        lockedSourceRef.current = preferredSource;
+    // For HLS streams, always use the original URL directly (don't use cached versions)
+    const isHlsStream = item.videoUrl.includes('.m3u8');
+    
+    // Calculate video source once and lock it - prevents player from restarting
+    // Use a ref to store the source per video item, so it never changes once set
+    const videoSourceMapRef = useRef<Record<string, string>>({});
+    
+    // Get or create the locked source for this video item
+    if (!videoSourceMapRef.current[item.id]) {
+      if (isHlsStream) {
+        // For HLS streams, always use the original converted URL
+        videoSourceMapRef.current[item.id] = convertGsUrlToHttps(item.videoUrl);
+      } else {
+        // For regular videos, use cached if available, otherwise use original
+        const rawSource = preloadedVideos[item.id] || cachedVideos[item.id] || item.videoUrl;
+        videoSourceMapRef.current[item.id] = convertGsUrlToHttps(rawSource);
       }
-      return lockedSourceRef.current;
-    }, [preferredSource]);
+    }
+    
+    const videoSource = videoSourceMapRef.current[item.id];
 
-    const player = useVideoPlayer(videoSource, (player) => {
-      player.loop = true;
-    });
+    // Memoize the player config callback to prevent player recreation
+    // Use useMemo to ensure the callback is stable
+    const playerConfigCallback = useMemo(() => {
+      return (player: any) => {
+        player.loop = true;
+        // For HLS streams, ensure proper configuration
+        if (isHlsStream) {
+          player.muted = false; // HLS streams may need audio
+        }
+      };
+    }, [isHlsStream]);
+    
+    const player = useVideoPlayer(videoSource, playerConfigCallback);
+    
+    // Track player instance changes
+    const previousPlayerRef = useRef<any>(null);
+    useEffect(() => {
+      if (previousPlayerRef.current !== player) {
+        previousPlayerRef.current = player;
+      }
+    }, [player, item.id]);
+    
+    // Monitor player status changes for HLS streams and auto-play when ready
+    useEffect(() => {
+      if (isHlsStream && player.status === 'readyToPlay' && index === currentVideoIndex && isFocused) {
+        if (!isPlaying && !isManuallyPausedRef.current) {
+          try {
+            player.play();
+            setIsPlaying(true);
+            hasInitiatedPlayRef.current = true;
+          } catch (error) {
+            // Error playing HLS when ready
+          }
+        }
+      }
+    }, [isHlsStream, player.status, index, currentVideoIndex, isFocused, isPlaying, player]);
+    
 
     // Update player ref when player changes
     useEffect(() => {
@@ -231,7 +323,7 @@ export default function HomeScreen() {
         setIsPlaying(false);
         hasInitiatedPlayRef.current = false;
       }
-    }, [player]);
+    }, [player, item.id]);
 
     useEffect(() => {
       const shouldPlay = index === currentVideoIndex && isFocused;
@@ -252,6 +344,10 @@ export default function HomeScreen() {
       
       // Only auto-play if video should play, is not playing, hasn't been manually paused, and hasn't initiated play yet
       if (shouldPlay && !isPlaying && !isManuallyPausedRef.current && !hasInitiatedPlayRef.current) {
+        const isHlsStream = item.videoUrl.includes('.m3u8');
+        // For HLS streams, wait longer for the player to be ready
+        const delay = isHlsStream ? 1000 : 100;
+        
         playTimeoutRef.current = setTimeout(() => {
           try {
             if (currentPlayer) {
@@ -260,9 +356,9 @@ export default function HomeScreen() {
               hasInitiatedPlayRef.current = true;
             }
           } catch (error) {
-            console.log('Play error:', error);
+            // Play error
           }
-        }, 100);
+        }, delay);
       } else if (!shouldPlay && isPlaying) {
         // Video is no longer visible, pause it
         try {
@@ -273,7 +369,7 @@ export default function HomeScreen() {
             isManuallyPausedRef.current = false;
           }
         } catch (error) {
-          console.log('Pause error:', error);
+          // Pause error
         }
       }
 
@@ -304,7 +400,7 @@ export default function HomeScreen() {
           hasInitiatedPlayRef.current = true;
         }
       } catch (error) {
-        console.log('Toggle play/pause error:', error);
+        // Toggle play/pause error
       }
     };
 
@@ -315,7 +411,7 @@ export default function HomeScreen() {
           currentPlayer.currentTime = value / 1000;
         }
       } catch (error) {
-        console.log('Seek error:', error);
+        // Seek error
       }
     };
 
@@ -343,6 +439,7 @@ export default function HomeScreen() {
 
     const handleTouchStart = (e: GestureResponderEvent) => {
       touchStartX.current = e.nativeEvent.pageX;
+      touchStartY.current = e.nativeEvent.pageY;
     };
 
     const handleLike = () => {
@@ -358,14 +455,24 @@ export default function HomeScreen() {
     };
 
     const handleTouchEnd = (e: GestureResponderEvent) => {
-      if (touchStartX.current !== null) {
+      if (touchStartX.current !== null && touchStartY.current !== null) {
         const touchEndX = e.nativeEvent.pageX;
-        const diff = touchEndX - touchStartX.current;
-        // Swipe right (more than 50px)
-        if (diff > 50) {
+        const touchEndY = e.nativeEvent.pageY;
+        const diffX = touchEndX - touchStartX.current;
+        const diffY = touchEndY - touchStartY.current;
+        
+        // Calculate the absolute distances
+        const absDiffX = Math.abs(diffX);
+        const absDiffY = Math.abs(diffY);
+        
+        // Only trigger if it's primarily a horizontal swipe (horizontal movement is at least 2x vertical)
+        // And it's a swipe LEFT (right to left) with at least 80px movement
+        if (absDiffX > absDiffY * 2 && diffX < -80) {
           handleProfilePress();
         }
+        
         touchStartX.current = null;
+        touchStartY.current = null;
       }
     };
 

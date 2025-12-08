@@ -182,16 +182,26 @@ export default function ProfileScreen() {
             ? buildStorageUrl(data.profile_picture)
             : undefined;
           
+          // Format numbers for display (convert to string with K/M suffix if needed)
+          const formatNumber = (num: number): string => {
+            if (num >= 1000000) {
+              return `${(num / 1000000).toFixed(1)}M`;
+            } else if (num >= 1000) {
+              return `${(num / 1000).toFixed(1)}K`;
+            }
+            return num.toString();
+          };
+
           setUserData(prevData => ({
             id: data.id || 0,
             username: data.user_name || '',
             displayName: displayName,
             profilePicture: profilePictureUrl,
             bio: prevData.bio, // Keep existing bio or you can add a bio field from API if available
-            followers: prevData.followers, // Keep existing stats or fetch from API if available
-            following: prevData.following,
-            likes: prevData.likes,
-            videos: prevData.videos,
+            followers: formatNumber(data.followers || 0),
+            following: formatNumber(data.following || 0),
+            likes: formatNumber(data.likes || 0),
+            videos: data.videos || 0,
             isFollowing: false,
             isPrivate: false,
           }));
@@ -236,11 +246,25 @@ export default function ProfileScreen() {
           ? buildStorageUrl(data.profile_picture)
           : undefined;
         
+        // Format numbers for display (convert to string with K/M suffix if needed)
+        const formatNumber = (num: number): string => {
+          if (num >= 1000000) {
+            return `${(num / 1000000).toFixed(1)}M`;
+          } else if (num >= 1000) {
+            return `${(num / 1000).toFixed(1)}K`;
+          }
+          return num.toString();
+        };
+
         setUserData(prevData => ({
           ...prevData,
           username: data.user_name || '',
           displayName: displayName,
           profilePicture: profilePictureUrl,
+          followers: formatNumber(data.followers || 0),
+          following: formatNumber(data.following || 0),
+          likes: formatNumber(data.likes || 0),
+          videos: data.videos || 0,
         }));
       }
     } catch (error) {
