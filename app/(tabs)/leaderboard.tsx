@@ -1,10 +1,36 @@
-import { View, StyleSheet, Pressable, Text, Image, ScrollView, Dimensions, FlatList } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons, MaterialIcons, FontAwesome, Feather, MaterialCommunityIcons } from '@expo/vector-icons';
-import { useState } from 'react';
+import { useColorScheme } from '@/hooks/use-color-scheme';
+import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Dimensions, FlatList, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { buildApiUrl } from '../../constants/api';
 
 const { width } = Dimensions.get('window');
+
+interface Category {
+  id: number;
+  name: string;
+  media: string;
+  video_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+interface CategoriesResponse {
+  data: Category[];
+  total_count: number;
+}
+
+// Helper function to format video count
+const formatVideoCount = (count: number): string => {
+  if (count >= 1000000) {
+    return `${(count / 1000000).toFixed(1)}M`;
+  } else if (count >= 1000) {
+    return `${(count / 1000).toFixed(1)}K`;
+  }
+  return count.toString();
+};
 
 const leaderboardData = {
   topCreators: [
@@ -68,6 +94,66 @@ const leaderboardData = {
       profilePic: 'https://picsum.photos/100/100?random=5',
       badge: null,
     },
+    {
+      id: '6',
+      rank: 6,
+      username: '@creator6',
+      displayName: 'Creator Six',
+      followers: '28.5M',
+      likes: '5.2B',
+      growth: '+650K',
+      isFollowing: false,
+      profilePic: 'https://picsum.photos/100/100?random=6',
+      badge: null,
+    },
+    {
+      id: '7',
+      rank: 7,
+      username: '@creator7',
+      displayName: 'Creator Seven',
+      followers: '25.3M',
+      likes: '4.8B',
+      growth: '+580K',
+      isFollowing: false,
+      profilePic: 'https://picsum.photos/100/100?random=7',
+      badge: null,
+    },
+    {
+      id: '8',
+      rank: 8,
+      username: '@creator8',
+      displayName: 'Creator Eight',
+      followers: '22.1M',
+      likes: '4.1B',
+      growth: '+520K',
+      isFollowing: true,
+      profilePic: 'https://picsum.photos/100/100?random=8',
+      badge: null,
+    },
+    {
+      id: '9',
+      rank: 9,
+      username: '@creator9',
+      displayName: 'Creator Nine',
+      followers: '19.8M',
+      likes: '3.7B',
+      growth: '+480K',
+      isFollowing: false,
+      profilePic: 'https://picsum.photos/100/100?random=9',
+      badge: null,
+    },
+    {
+      id: '10',
+      rank: 10,
+      username: '@creator10',
+      displayName: 'Creator Ten',
+      followers: '17.5M',
+      likes: '3.2B',
+      growth: '+420K',
+      isFollowing: false,
+      profilePic: 'https://picsum.photos/100/100?random=10',
+      badge: null,
+    },
   ],
   risingStars: [
     {
@@ -107,16 +193,6 @@ const leaderboardData = {
       badge: 'rising',
     },
   ],
-  categories: [
-    { id: '1', name: 'Dance', icon: '🕺' },
-    { id: '2', name: 'Comedy', icon: '😂' },
-    { id: '3', name: 'Beauty', icon: '💄' },
-    { id: '4', name: 'Cooking', icon: '👨‍🍳' },
-    { id: '5', name: 'Fitness', icon: '💪' },
-    { id: '6', name: 'Gaming', icon: '🎮' },
-    { id: '7', name: 'Music', icon: '🎵' },
-    { id: '8', name: 'Education', icon: '📚' },
-  ],
   myRank: {
     rank: 12457,
     username: '@your_username',
@@ -129,17 +205,84 @@ const leaderboardData = {
 };
 
 const timeFrames = ['Today', 'This Week', 'This Month', 'All Time'];
-const leaderboardTypes = ['Top Creators', 'Rising Stars', 'Categories'];
+const leaderboardTypes = ['Top Creators', 'Categories'];
 
 export default function LeaderboardScreen() {
   const [activeTimeFrame, setActiveTimeFrame] = useState('This Week');
   const [activeLeaderboardType, setActiveLeaderboardType] = useState('Top Creators');
-  const [selectedCategory, setSelectedCategory] = useState(null);
+  const [selectedCategory, setSelectedCategory] = useState<number | null>(null);
+  const [timeLeft, setTimeLeft] = useState({ days: 0, hours: 0, minutes: 0, seconds: 0 });
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [isLoadingCategories, setIsLoadingCategories] = useState(true);
+  const colorScheme = useColorScheme();
+  const isDark = colorScheme === 'dark';
 
+  const navigation = useNavigation();
 
-  const navigation = useNavigation()
+  // Set competition end date (7 days from now as example)
+  useEffect(() => {
+    const endDate = new Date();
+    endDate.setDate(endDate.getDate() + 7); // 7 days from now
+    endDate.setHours(23, 59, 59, 999); // End of day
 
-  const renderRankBadge = (rank, badgeType) => {
+    const updateTimer = () => {
+      const now = new Date().getTime();
+      const distance = endDate.getTime() - now;
+
+      if (distance > 0) {
+        setTimeLeft({
+          days: Math.floor(distance / (1000 * 60 * 60 * 24)),
+          hours: Math.floor((distance % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60)),
+          minutes: Math.floor((distance % (1000 * 60 * 60)) / (1000 * 60)),
+          seconds: Math.floor((distance % (1000 * 60)) / 1000),
+        });
+      } else {
+        setTimeLeft({ days: 0, hours: 0, minutes: 0, seconds: 0 });
+      }
+    };
+
+    updateTimer();
+    const interval = setInterval(updateTimer, 1000);
+
+    return () => clearInterval(interval);
+  }, []);
+
+  // Fetch categories from API
+  useEffect(() => {
+    fetchCategories();
+  }, []);
+
+  const fetchCategories = async () => {
+    try {
+      setIsLoadingCategories(true);
+
+      // Fetch categories from API
+      const url = `${buildApiUrl('api/categories/')}?limit=20&offset=0`;
+      const response = await fetch(url, {
+        method: 'GET',
+        headers: {
+          'accept': 'application/json',
+        },
+      });
+
+      const data: CategoriesResponse = await response.json();
+
+      if (response.ok) {
+        setCategories(data.data || []);
+      } else {
+        const errorMsg = typeof data === 'string' ? data : (data as any).message || 'Failed to load categories';
+        console.error('Error loading categories:', errorMsg);
+        setCategories([]);
+      }
+    } catch (error) {
+      console.error('Error fetching categories:', error);
+      setCategories([]);
+    } finally {
+      setIsLoadingCategories(false);
+    }
+  };
+
+  const renderRankBadge = (rank: number, badgeType: string | null) => {
     if (badgeType === 'top1') {
       return (
         <View style={[styles.rankBadge, styles.top1Badge]}>
@@ -173,29 +316,25 @@ export default function LeaderboardScreen() {
     }
   };
 
-  const renderCreatorItem = ({ item, index }) => (
-    <Pressable style={styles.creatorCard}>
+  const renderCreatorItem = ({ item, index }: { item: any, index: number }) => (
+    <Pressable style={[styles.creatorCard, { borderBottomColor: isDark ? '#333' : '#f0f0f0' }]}>
       <View style={styles.creatorLeft}>
         {renderRankBadge(item.rank, item.badge)}
         <Image source={{ uri: item.profilePic }} style={styles.creatorImage} />
         <View style={styles.creatorInfo}>
           <View style={styles.creatorHeader}>
-            <Text style={styles.creatorName}>{item.displayName}</Text>
+            <Text style={[styles.creatorName, dynamicStyles.creatorName]}>{item.displayName}</Text>
             {item.rank <= 3 && (
               <View style={styles.verifiedBadge}>
                 <Ionicons name="checkmark-circle" size={14} color="#20D5EC" />
               </View>
             )}
           </View>
-          <Text style={styles.creatorUsername}>{item.username}</Text>
+          <Text style={[styles.creatorUsername, dynamicStyles.creatorUsername]}>{item.username}</Text>
           <View style={styles.creatorStats}>
-            <Text style={styles.creatorStat}>{item.followers} followers</Text>
-            <Text style={styles.creatorStat}>•</Text>
-            <Text style={styles.creatorStat}>{item.likes} likes</Text>
-          </View>
-          <View style={styles.growthContainer}>
-            <Ionicons name="trending-up" size={12} color="#4CAF50" />
-            <Text style={styles.growthText}>{item.growth} this week</Text>
+            <Text style={[styles.creatorStat, dynamicStyles.creatorStat]}>{item.followers} followers</Text>
+            <Text style={[styles.creatorStat, dynamicStyles.creatorStat]}>•</Text>
+            <Text style={[styles.creatorStat, dynamicStyles.creatorStat]}>{item.likes} likes</Text>
           </View>
         </View>
       </View>
@@ -215,63 +354,115 @@ export default function LeaderboardScreen() {
     </Pressable>
   );
 
-  const renderCategoryGrid = () => (
-    <View style={styles.categoriesGrid}>
-      {leaderboardData.categories.map((category) => (
-        <Pressable 
-          key={category.id}
-          style={[
-            styles.categoryCard,
-            selectedCategory === category.id && styles.selectedCategoryCard
-          ]}
-          onPress={() => setSelectedCategory(category.id)}
-        >
-          <Text style={styles.categoryIcon}>{category.icon}</Text>
-          <Text style={styles.categoryName}>{category.name}</Text>
-          <Text style={styles.categoryCount}>245 creators</Text>
-        </Pressable>
-      ))}
+  const renderCategoryGrid = () => {
+    if (isLoadingCategories) {
+      return (
+        <View style={styles.categoriesGrid}>
+          <ActivityIndicator size="large" color="#20D5EC" />
+        </View>
+      );
+    }
+
+    if (categories.length === 0) {
+      return (
+        <View style={styles.categoriesGrid}>
+          <Text style={[styles.categoryCount, dynamicStyles.categoryCount]}>No categories available</Text>
+        </View>
+      );
+    }
+
+    return (
+      <View style={styles.categoriesGrid}>
+        {categories.map((category) => (
+          <Pressable 
+            key={category.id}
+            style={[
+              styles.categoryCard,
+              { backgroundColor: isDark ? '#1a1a1a' : '#f8f8f8', borderColor: isDark ? '#333' : '#f0f0f0' },
+              selectedCategory === category.id && styles.selectedCategoryCard
+            ]}
+            onPress={() => setSelectedCategory(category.id)}
+          >
+            <Text style={styles.categoryIcon}>📁</Text>
+            <Text style={[styles.categoryName, dynamicStyles.categoryName]}>{category.name}</Text>
+            <Text style={[styles.categoryCount, dynamicStyles.categoryCount]}>
+              {formatVideoCount(category.video_count)} videos
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+    );
+  };
+
+
+  const renderCountdownTimer = () => (
+    <View style={styles.countdownContainer}>
+      <Text style={styles.countdownTitle}>Competition Ends In</Text>
+      <View style={styles.countdownRow}>
+        <View style={styles.countdownItem}>
+          <Text style={styles.countdownValue}>{timeLeft.days.toString().padStart(2, '0')}</Text>
+          <Text style={styles.countdownLabel}>Days</Text>
+        </View>
+        <Text style={styles.countdownSeparator}>:</Text>
+        <View style={styles.countdownItem}>
+          <Text style={styles.countdownValue}>{timeLeft.hours.toString().padStart(2, '0')}</Text>
+          <Text style={styles.countdownLabel}>Hours</Text>
+        </View>
+        <Text style={styles.countdownSeparator}>:</Text>
+        <View style={styles.countdownItem}>
+          <Text style={styles.countdownValue}>{timeLeft.minutes.toString().padStart(2, '0')}</Text>
+          <Text style={styles.countdownLabel}>Mins</Text>
+        </View>
+        <Text style={styles.countdownSeparator}>:</Text>
+        <View style={styles.countdownItem}>
+          <Text style={styles.countdownValue}>{timeLeft.seconds.toString().padStart(2, '0')}</Text>
+          <Text style={styles.countdownLabel}>Secs</Text>
+        </View>
+      </View>
     </View>
   );
 
-  const renderMyRankCard = () => (
-    <View style={styles.myRankCard}>
-      <View style={styles.myRankHeader}>
-        <Text style={styles.myRankTitle}>Your Rank</Text>
-        <Text style={styles.myRankNumber}>#{leaderboardData.myRank.rank.toLocaleString()}</Text>
-      </View>
-      <View style={styles.myRankContent}>
-        <Image source={{ uri: leaderboardData.myRank.profilePic }} style={styles.myRankImage} />
-        <View style={styles.myRankInfo}>
-          <Text style={styles.myRankName}>{leaderboardData.myRank.displayName}</Text>
-          <Text style={styles.myRankUsername}>{leaderboardData.myRank.username}</Text>
-          <View style={styles.myRankStats}>
-            <Text style={styles.myRankStat}>{leaderboardData.myRank.followers} followers</Text>
-            <Text style={styles.myRankStat}>•</Text>
-            <Text style={styles.myRankStat}>{leaderboardData.myRank.likes} likes</Text>
-          </View>
-        </View>
-        <View style={styles.myRankGrowth}>
-          <Ionicons name="trending-up" size={16} color="#4CAF50" />
-          <Text style={styles.myRankGrowthText}>{leaderboardData.myRank.growth}</Text>
-        </View>
-      </View>
-    </View>
-  );
+  const dynamicStyles = {
+    safeArea: { backgroundColor: isDark ? '#000' : '#fff' },
+    container: { backgroundColor: isDark ? '#000' : '#fff' },
+    headerTitle: { color: isDark ? '#fff' : '#000' },
+    timeFrameText: { color: isDark ? '#999' : '#666' },
+    activeTimeFrameText: { color: '#fff' },
+    leaderboardTypeText: { color: isDark ? '#999' : '#666' },
+    activeLeaderboardTypeText: { color: isDark ? '#fff' : '#000' },
+    typeIndicator: { backgroundColor: isDark ? '#fff' : '#000' },
+    myRankCard: { backgroundColor: isDark ? '#1a1a1a' : '#f8f8f8', borderColor: isDark ? '#333' : '#e0e0e0' },
+    myRankTitle: { color: isDark ? '#fff' : '#000' },
+    myRankName: { color: isDark ? '#fff' : '#000' },
+    myRankUsername: { color: isDark ? '#999' : '#666' },
+    myRankStat: { color: isDark ? '#999' : '#666' },
+    sectionTitle: { color: isDark ? '#fff' : '#000' },
+    podiumName: { color: isDark ? '#fff' : '#000' },
+    podiumStats: { color: isDark ? '#999' : '#666' },
+    listSectionTitle: { color: isDark ? '#fff' : '#000' },
+    creatorName: { color: isDark ? '#fff' : '#000' },
+    creatorUsername: { color: isDark ? '#999' : '#666' },
+    creatorStat: { color: isDark ? '#999' : '#666' },
+    categoryName: { color: isDark ? '#fff' : '#000' },
+    categoryCount: { color: isDark ? '#999' : '#666' },
+    infoText: { color: isDark ? '#999' : '#666' },
+  };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
+    <SafeAreaView style={[styles.safeArea, dynamicStyles.safeArea]}>
+      <ScrollView style={[styles.container, dynamicStyles.container]} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <View style={styles.headerTop}>
             <Pressable onPress={()=>(navigation.goBack())} style={styles.backButton}>
-              <Ionicons name="chevron-back" size={24} color="#000" />
+              <Ionicons name="chevron-back" size={24} color={isDark ? '#fff' : '#000'} />
             </Pressable>
-            <Text style={styles.headerTitle}>Leaderboard</Text>
+            <Text style={[styles.headerTitle, dynamicStyles.headerTitle]}>Leaderboard</Text>
             <Pressable style={styles.infoButton}>
-              <Ionicons name="information-circle-outline" size={24} color="#000" />
+              <Ionicons name="information-circle-outline" size={24} color={isDark ? '#fff' : '#000'} />
             </Pressable>
           </View>
+          
+          {renderCountdownTimer()}
           
           <ScrollView 
             horizontal 
@@ -289,7 +480,8 @@ export default function LeaderboardScreen() {
               >
                 <Text style={[
                   styles.timeFrameText,
-                  activeTimeFrame === timeFrame && styles.activeTimeFrameText
+                  dynamicStyles.timeFrameText,
+                  activeTimeFrame === timeFrame && [styles.activeTimeFrameText, dynamicStyles.activeTimeFrameText]
                 ]}>
                   {timeFrame}
                 </Text>
@@ -297,7 +489,7 @@ export default function LeaderboardScreen() {
             ))}
           </ScrollView>
 
-          <View style={styles.leaderboardTypeContainer}>
+          <View style={[styles.leaderboardTypeContainer, { borderBottomColor: isDark ? '#333' : '#f0f0f0' }]}>
             {leaderboardTypes.map((type) => (
               <Pressable
                 key={type}
@@ -309,95 +501,117 @@ export default function LeaderboardScreen() {
               >
                 <Text style={[
                   styles.leaderboardTypeText,
-                  activeLeaderboardType === type && styles.activeLeaderboardTypeText
+                  dynamicStyles.leaderboardTypeText,
+                  activeLeaderboardType === type && dynamicStyles.activeLeaderboardTypeText
                 ]}>
                   {type}
                 </Text>
                 {activeLeaderboardType === type && (
-                  <View style={styles.typeIndicator} />
+                  <View style={[styles.typeIndicator, dynamicStyles.typeIndicator]} />
                 )}
               </Pressable>
             ))}
           </View>
         </View>
 
-        {renderMyRankCard()}
-
-        {activeLeaderboardType === 'Top Creators' && (
-          <View style={styles.podiumContainer}>
-            <Text style={styles.sectionTitle}>Top Creators This Week</Text>
-            <View style={styles.podium}>
-              <View style={[styles.podiumItem, styles.podiumSecond]}>
-                <View style={styles.podiumBadge}>
-                  <Text style={styles.podiumRank}>2</Text>
-                </View>
-                <Image 
-                  source={{ uri: leaderboardData.topCreators[1].profilePic }} 
-                  style={styles.podiumImage}
-                />
-                <Text style={styles.podiumName}>Khaby</Text>
-                <Text style={styles.podiumStats}>42.8M</Text>
-              </View>
-
-              <View style={[styles.podiumItem, styles.podiumFirst]}>
-                <View style={styles.podiumBadge}>
-                  <Ionicons name="crown" size={20} color="#FFD700" />
-                </View>
-                <Image 
-                  source={{ uri: leaderboardData.topCreators[0].profilePic }} 
-                  style={styles.podiumImage}
-                />
-                <Text style={styles.podiumName}>Charli</Text>
-                <Text style={styles.podiumStats}>58.2M</Text>
-              </View>
-
-              <View style={[styles.podiumItem, styles.podiumThird]}>
-                <View style={styles.podiumBadge}>
-                  <Text style={styles.podiumRank}>3</Text>
-                </View>
-                <Image 
-                  source={{ uri: leaderboardData.topCreators[2].profilePic }} 
-                  style={styles.podiumImage}
-                />
-                <Text style={styles.podiumName}>Bella</Text>
-                <Text style={styles.podiumStats}>38.5M</Text>
+        <View style={[styles.myRankCard, dynamicStyles.myRankCard]}>
+          <View style={styles.myRankHeader}>
+            <Text style={[styles.myRankTitle, dynamicStyles.myRankTitle]}>Your Rank</Text>
+            <Text style={styles.myRankNumber}>#{leaderboardData.myRank.rank.toLocaleString()}</Text>
+          </View>
+          <View style={styles.myRankContent}>
+            <Image source={{ uri: leaderboardData.myRank.profilePic }} style={styles.myRankImage} />
+            <View style={styles.myRankInfo}>
+              <Text style={[styles.myRankName, dynamicStyles.myRankName]}>{leaderboardData.myRank.displayName}</Text>
+              <Text style={[styles.myRankUsername, dynamicStyles.myRankUsername]}>{leaderboardData.myRank.username}</Text>
+              <View style={styles.myRankStats}>
+                <Text style={[styles.myRankStat, dynamicStyles.myRankStat]}>{leaderboardData.myRank.followers} followers</Text>
+                <Text style={[styles.myRankStat, dynamicStyles.myRankStat]}>•</Text>
+                <Text style={[styles.myRankStat, dynamicStyles.myRankStat]}>{leaderboardData.myRank.likes} likes</Text>
               </View>
             </View>
+            <View style={styles.myRankGrowth}>
+              <Ionicons name="trending-up" size={16} color="#4CAF50" />
+              <Text style={styles.myRankGrowthText}>{leaderboardData.myRank.growth}</Text>
+            </View>
           </View>
+        </View>
+
+        {activeLeaderboardType === 'Top Creators' && (
+          <>
+            <View style={styles.podiumContainer}>
+              <Text style={[styles.sectionTitle, dynamicStyles.sectionTitle]}>Top Creators This Week</Text>
+              <View style={styles.podium}>
+                <View style={styles.podiumColumn}>
+                  <View style={[styles.podiumItem, styles.podiumSecond]}>
+                    <View style={styles.podiumBadge}>
+                      <Text style={styles.podiumRank}>2</Text>
+                    </View>
+                    <Image 
+                      source={{ uri: leaderboardData.topCreators[1].profilePic }} 
+                      style={styles.podiumImage}
+                    />
+                  </View>
+                  <Text style={[styles.podiumName, dynamicStyles.podiumName]}>Khaby</Text>
+                  <Text style={[styles.podiumStats, dynamicStyles.podiumStats]}>42.8M</Text>
+                </View>
+
+                <View style={styles.podiumColumn}>
+                  <View style={[styles.podiumItem, styles.podiumFirst]}>
+                    <View style={styles.podiumBadge}>
+                      <Ionicons name="trophy" size={Platform.OS === 'android' ? 20 : 24} color="#FFD700" />
+                    </View>
+                    <Image 
+                      source={{ uri: leaderboardData.topCreators[0].profilePic }} 
+                      style={styles.podiumImage}
+                    />
+                  </View>
+                  <Text style={[styles.podiumName, dynamicStyles.podiumName]}>Charli</Text>
+                  <Text style={[styles.podiumStats, dynamicStyles.podiumStats]}>58.2M</Text>
+                </View>
+
+                <View style={styles.podiumColumn}>
+                  <View style={[styles.podiumItem, styles.podiumThird]}>
+                    <View style={styles.podiumBadge}>
+                      <Text style={styles.podiumRank}>3</Text>
+                    </View>
+                    <Image 
+                      source={{ uri: leaderboardData.topCreators[2].profilePic }} 
+                      style={styles.podiumImage}
+                    />
+                  </View>
+                  <Text style={[styles.podiumName, dynamicStyles.podiumName]}>Bella</Text>
+                  <Text style={[styles.podiumStats, dynamicStyles.podiumStats]}>38.5M</Text>
+                </View>
+              </View>
+            </View>
+            
+            {/* List for ranks 4-10 */}
+            <View style={styles.listSection}>
+              <Text style={[styles.listSectionTitle, dynamicStyles.listSectionTitle]}>4th - 10th Place</Text>
+              <FlatList
+                data={leaderboardData.topCreators.slice(3)}
+                renderItem={renderCreatorItem}
+                keyExtractor={item => item.id}
+                scrollEnabled={false}
+                style={styles.creatorsList}
+              />
+            </View>
+          </>
         )}
 
         <View style={styles.contentArea}>
-          {activeLeaderboardType === 'Top Creators' && (
-            <FlatList
-              data={leaderboardData.topCreators}
-              renderItem={renderCreatorItem}
-              keyExtractor={item => item.id}
-              scrollEnabled={false}
-              style={styles.creatorsList}
-            />
-          )}
-
-          {activeLeaderboardType === 'Rising Stars' && (
-            <FlatList
-              data={leaderboardData.risingStars}
-              renderItem={renderCreatorItem}
-              keyExtractor={item => item.id}
-              scrollEnabled={false}
-              style={styles.creatorsList}
-            />
-          )}
-
           {activeLeaderboardType === 'Categories' && renderCategoryGrid()}
         </View>
 
-        <View style={styles.infoSection}>
+        <View style={[styles.infoSection, { backgroundColor: isDark ? '#1a1a1a' : '#f8f8f8' }]}>
           <View style={styles.infoItem}>
             <Ionicons name="trophy" size={20} color="#FFD700" />
-            <Text style={styles.infoText}>Based on engagement and growth</Text>
+            <Text style={[styles.infoText, dynamicStyles.infoText]}>Based on engagement and growth</Text>
           </View>
           <View style={styles.infoItem}>
-            <Ionicons name="refresh" size={20} color="#666" />
-            <Text style={styles.infoText}>Updated daily</Text>
+            <Ionicons name="refresh" size={20} color={isDark ? '#999' : '#666'} />
+            <Text style={[styles.infoText, dynamicStyles.infoText]}>Updated daily</Text>
           </View>
         </View>
       </ScrollView>
@@ -428,7 +642,7 @@ const styles = StyleSheet.create({
     padding: 4,
   },
   headerTitle: {
-    fontSize: 18,
+    fontSize: Platform.OS === 'android' ? 16 : 18,
     fontWeight: 'bold',
     color: '#000',
   },
@@ -449,7 +663,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#20D5EC',
   },
   timeFrameText: {
-    fontSize: 14,
+    fontSize: Platform.OS === 'android' ? 11 : 14,
     fontWeight: '600',
     color: '#666',
   },
@@ -469,7 +683,7 @@ const styles = StyleSheet.create({
   },
   activeLeaderboardTypeButton: {},
   leaderboardTypeText: {
-    fontSize: 14,
+    fontSize: Platform.OS === 'android' ? 12 : 14,
     fontWeight: '600',
     color: '#666',
   },
@@ -498,12 +712,12 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   myRankTitle: {
-    fontSize: 16,
+    fontSize: Platform.OS === 'android' ? 14 : 16,
     fontWeight: 'bold',
     color: '#000',
   },
   myRankNumber: {
-    fontSize: 16,
+    fontSize: Platform.OS === 'android' ? 14 : 16,
     fontWeight: 'bold',
     color: '#20D5EC',
   },
@@ -521,13 +735,13 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   myRankName: {
-    fontSize: 16,
+    fontSize: Platform.OS === 'android' ? 14 : 16,
     fontWeight: 'bold',
     color: '#000',
     marginBottom: 2,
   },
   myRankUsername: {
-    fontSize: 14,
+    fontSize: Platform.OS === 'android' ? 12 : 14,
     color: '#666',
     marginBottom: 4,
   },
@@ -536,7 +750,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   myRankStat: {
-    fontSize: 12,
+    fontSize: Platform.OS === 'android' ? 11 : 12,
     color: '#666',
     marginRight: 4,
   },
@@ -549,90 +763,148 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   myRankGrowthText: {
-    fontSize: 12,
+    fontSize: Platform.OS === 'android' ? 11 : 12,
     color: '#4CAF50',
     fontWeight: '600',
     marginLeft: 4,
   },
   podiumContainer: {
     paddingHorizontal: 16,
-    marginBottom: 20,
+    marginBottom: 32,
+    marginTop: 8,
   },
   sectionTitle: {
-    fontSize: 16,
+    fontSize: Platform.OS === 'android' ? 14 : 16,
     fontWeight: 'bold',
     color: '#000',
-    marginBottom: 16,
+    marginBottom: 20,
+  },
+  countdownContainer: {
+    backgroundColor: '#20D5EC',
+    paddingVertical: Platform.OS === 'android' ? 36 : 24,
+    paddingHorizontal: Platform.OS === 'android' ? 12 : 16,
+    alignItems: 'center',
+    marginBottom: Platform.OS === 'android' ? 12 : 16,
+    borderRadius: Platform.OS === 'android' ? 16 : 20,
+  },
+  countdownTitle: {
+    fontSize: Platform.OS === 'android' ? 12 : 16,
+    fontWeight: '600',
+    color: '#fff',
+    marginBottom: Platform.OS === 'android' ? 12 : 16,
+  },
+  countdownRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  countdownItem: {
+    alignItems: 'center',
+    minWidth: Platform.OS === 'android' ? 50 : 60,
+  },
+  countdownValue: {
+    fontSize: Platform.OS === 'android' ? 24 : 32,
+    fontWeight: 'bold',
+    color: '#fff',
+    marginBottom: Platform.OS === 'android' ? 3 : 4,
+  },
+  countdownLabel: {
+    fontSize: Platform.OS === 'android' ? 10 : 12,
+    color: '#fff',
+    opacity: 0.9,
+    fontWeight: '500',
+  },
+  countdownSeparator: {
+    fontSize: Platform.OS === 'android' ? 18 : 24,
+    fontWeight: 'bold',
+    color: '#fff',
+    marginHorizontal: Platform.OS === 'android' ? 6 : 8,
+    marginTop: Platform.OS === 'android' ? -12 : -16,
   },
   podium: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'flex-end',
-    height: 180,
+    marginBottom: Platform.OS === 'android' ? 12 : 24,
+  },
+  podiumColumn: {
+    alignItems: 'center',
+    marginHorizontal: Platform.OS === 'android' ? 4 : 6,
   },
   podiumItem: {
     alignItems: 'center',
-    padding: 12,
-    borderRadius: 12,
-    marginHorizontal: 4,
+    padding: Platform.OS === 'android' ? 12 : 16,
+    borderRadius: Platform.OS === 'android' ? 12 : 16,
+    justifyContent: 'flex-end',
   },
   podiumFirst: {
-    height: 140,
+    height: Platform.OS === 'android' ? 160 : 210,
     backgroundColor: '#fff8e1',
-    borderWidth: 2,
+    borderWidth: Platform.OS === 'android' ? 2 : 3,
     borderColor: '#FFD700',
-    order: 2,
+    justifyContent: 'flex-start',
   },
   podiumSecond: {
-    height: 120,
+    height: Platform.OS === 'android' ? 145 : 190,
     backgroundColor: '#f5f5f5',
-    borderWidth: 2,
+    borderWidth: Platform.OS === 'android' ? 2 : 3,
     borderColor: '#C0C0C0',
-    order: 1,
   },
   podiumThird: {
-    height: 100,
+    height: Platform.OS === 'android' ? 130 : 170,
     backgroundColor: '#f3e5d8',
-    borderWidth: 2,
+    borderWidth: Platform.OS === 'android' ? 2 : 3,
     borderColor: '#CD7F32',
-    order: 3,
   },
   podiumBadge: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: Platform.OS === 'android' ? 32 : 40,
+    height: Platform.OS === 'android' ? 32 : 40,
+    borderRadius: Platform.OS === 'android' ? 16 : 20,
     backgroundColor: 'rgba(255,255,255,0.9)',
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 8,
+    marginBottom: Platform.OS === 'android' ? 8 : 12,
   },
   podiumRank: {
-    fontSize: 14,
+    fontSize: Platform.OS === 'android' ? 16 : 18,
     fontWeight: 'bold',
     color: '#000',
   },
   podiumImage: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    marginBottom: 8,
+    width: Platform.OS === 'android' ? 65 : 80,
+    height: Platform.OS === 'android' ? 65 : 80,
+    borderRadius: Platform.OS === 'android' ? 32.5 : 40,
+    marginBottom: Platform.OS === 'android' ? 4 : 6,
   },
   podiumName: {
-    fontSize: 14,
+    fontSize: Platform.OS === 'android' ? 14 : 16,
     fontWeight: 'bold',
     color: '#000',
-    marginBottom: 4,
+    marginBottom: 6,
+    marginTop: 6,
   },
   podiumStats: {
-    fontSize: 12,
+    fontSize: Platform.OS === 'android' ? 12 : 14,
     color: '#666',
     fontWeight: '600',
+  },
+  listSection: {
+    paddingHorizontal: 16,
+    marginTop: 0,
+    paddingTop: 0,
+  },
+  listSectionTitle: {
+    fontSize: Platform.OS === 'android' ? 14 : 16,
+    fontWeight: 'bold',
+    color: '#000',
+    marginBottom: 16,
+    marginTop: 8,
   },
   contentArea: {
     flex: 1,
   },
   creatorsList: {
-    paddingHorizontal: 16,
+    paddingHorizontal: Platform.OS === 'android' ? 2 : 6,
   },
   creatorCard: {
     flexDirection: 'row',
@@ -668,16 +940,16 @@ const styles = StyleSheet.create({
     backgroundColor: '#ffe6eb',
   },
   rankNumber: {
-    width: 32,
-    height: 32,
+    width: Platform.OS === 'android' ? 24 : 32,
+    height: Platform.OS === 'android' ? 24 : 32,
     borderRadius: 16,
     backgroundColor: '#f8f8f8',
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 12,
+    marginRight: 6,
   },
   rankNumberText: {
-    fontSize: 14,
+    fontSize: Platform.OS === 'android' ? 10 : 14,
     fontWeight: 'bold',
     color: '#666',
   },
@@ -696,7 +968,7 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   creatorName: {
-    fontSize: 16,
+    fontSize: Platform.OS === 'android' ? 12 : 16,
     fontWeight: 'bold',
     color: '#000',
     marginRight: 4,
@@ -704,7 +976,7 @@ const styles = StyleSheet.create({
   verifiedBadge: {
   },
   creatorUsername: {
-    fontSize: 14,
+    fontSize: Platform.OS === 'android' ? 10 : 14,
     color: '#666',
     marginBottom: 4,
   },
@@ -714,7 +986,7 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   creatorStat: {
-    fontSize: 12,
+    fontSize: Platform.OS === 'android' ? 10 : 12,
     color: '#666',
     marginRight: 4,
   },
@@ -723,7 +995,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   growthText: {
-    fontSize: 12,
+    fontSize: Platform.OS === 'android' ? 11 : 12,
     color: '#4CAF50',
     fontWeight: '600',
     marginLeft: 4,
@@ -740,7 +1012,7 @@ const styles = StyleSheet.create({
     borderColor: '#ccc',
   },
   followButtonText: {
-    fontSize: 14,
+    fontSize: Platform.OS === 'android' ? 12 : 14,
     fontWeight: '600',
     color: '#fff',
   },
@@ -768,17 +1040,17 @@ const styles = StyleSheet.create({
     borderColor: '#20D5EC',
   },
   categoryIcon: {
-    fontSize: 32,
+    fontSize: Platform.OS === 'android' ? 28 : 32,
     marginBottom: 8,
   },
   categoryName: {
-    fontSize: 16,
+    fontSize: Platform.OS === 'android' ? 14 : 16,
     fontWeight: 'bold',
     color: '#000',
     marginBottom: 4,
   },
   categoryCount: {
-    fontSize: 12,
+    fontSize: Platform.OS === 'android' ? 11 : 12,
     color: '#666',
   },
   infoSection: {
@@ -793,7 +1065,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   infoText: {
-    fontSize: 14,
+    fontSize: Platform.OS === 'android' ? 12 : 14,
     color: '#666',
     marginLeft: 8,
   },

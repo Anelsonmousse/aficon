@@ -1,167 +1,200 @@
-import { View, Text, StyleSheet, TouchableOpacity, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
-import React, { useState } from 'react';
-import { MaterialIcons } from '@expo/vector-icons';
+import { buildApiUrl } from '@/constants/api';
+import { FontAwesome, MaterialIcons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
+import { useState } from 'react';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-
-type TabType = 'phone' | 'email';
 
 export default function SignIn() {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<TabType>('phone');
-  const [phoneNumber, setPhoneNumber] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
 
-  const handleLogin = () => {
-    if (activeTab === 'phone') {
-      if (!phoneNumber) {
-        alert('Please enter your phone number');
-        return;
-      }
-      alert('Logging in...');
+  const handleLogin = async () => {
+    if (!email.trim() || !password.trim()) {
+      Alert.alert('Required Fields', 'Please enter your email and password');
+      return;
+    }
 
-    } else {
-      if (!email || !password) {
-        alert('Please enter your email and password');
-        return;
+    // Validate email format
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email.trim())) {
+      Alert.alert('Invalid Email', 'Please enter a valid email address');
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const response = await fetch(buildApiUrl('/user/direct/login/'), {
+        method: 'POST',
+        headers: {
+          'accept': 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          email: email.trim(),
+          password: password,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (response.ok) {
+        // Success - Store user data and tokens
+        try {
+          // Store complete user data
+          await AsyncStorage.setItem('userData', JSON.stringify(data));
+          
+          // Store tokens separately for easy access
+          if (data.token) {
+            await AsyncStorage.setItem('accessToken', data.token.access_token || '');
+            await AsyncStorage.setItem('refreshToken', data.token.refresh_token || '');
+            await AsyncStorage.setItem('tokenType', data.token.token_type || 'bearer');
+            await AsyncStorage.setItem('accessTokenExpiry', data.token.access_token_expiry || '');
+            await AsyncStorage.setItem('refreshTokenExpiry', data.token.refresh_token_expiry || '');
+          }
+          
+          // Store user ID and email for quick access
+          if (data.id) {
+            await AsyncStorage.setItem('userId', data.id.toString());
+          }
+          if (data.email) {
+            await AsyncStorage.setItem('userEmail', data.email);
+          }
+          
+          console.log('Login successful, user data and tokens stored');
+        } catch (storageError) {
+          console.error('Error storing user data:', storageError);
+          Alert.alert('Warning', 'Login successful but failed to save login information. Please sign in again.');
+        }
+
+        setIsLoading(false);
+        
+        // Check if username is null - if so, navigate to birthday to complete profile
+        if (!data.user_name || data.user_name === null) {
+          router.replace('/auth/birthday');
+        } else {
+          router.replace('/(tabs)');
+        }
+      } else {
+        setIsLoading(false);
+        // Handle different error status codes
+        if (response.status === 401) {
+          Alert.alert('Login Failed', 'Invalid email or password. Please try again.');
+        } else if (response.status === 400) {
+          const errorMsg = typeof data === 'string' ? data : (data.message || data.detail?.[0]?.msg || 'Invalid credentials');
+          Alert.alert('Login Failed', errorMsg);
+        } else {
+          const errorMsg = typeof data === 'string' ? data : (data.message || 'Something went wrong. Please try again.');
+          Alert.alert('Error', errorMsg);
+        }
       }
-      alert('Logging in...');
+    } catch (error) {
+      setIsLoading(false);
+      console.error('Login error:', error);
+      Alert.alert('Error', 'Unable to connect to the server. Please check your internet connection and try again.');
     }
   };
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
+      <View style={styles.header}>
+        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
+          <MaterialIcons name="close" size={24} color="black" />
+        </TouchableOpacity>
+        <Text style={styles.headerTitle}>Log in</Text>
+        <TouchableOpacity>
+          <MaterialIcons name="help-outline" size={24} color="black" />
+        </TouchableOpacity>
+      </View>
+
       <KeyboardAvoidingView 
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.keyboardView}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
       >
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-            <MaterialIcons name="close" size={24} color="black" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Log in</Text>
-          <TouchableOpacity>
-            <MaterialIcons name="help-outline" size={24} color="black" />
-          </TouchableOpacity>
-        </View>
-
         <View style={styles.content}>
+          <View style={styles.formContainer}>
+            <Text style={styles.label}>Email</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Email"
+              placeholderTextColor="#999"
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+              value={email}
+              onChangeText={setEmail}
+              editable={!isLoading}
+            />
 
-          <View style={styles.tabContainer}>
-            <TouchableOpacity
-              style={[styles.tab, activeTab === 'phone' && styles.activeTab]}
-              onPress={() => setActiveTab('phone')}
-            >
-              <Text style={[styles.tabText, activeTab === 'phone' && styles.activeTabText]}>
-                Phone
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.tab, activeTab === 'email' && styles.activeTab]}
-              onPress={() => setActiveTab('email')}
-            >
-              <Text style={[styles.tabText, activeTab === 'email' && styles.activeTabText]}>
-                Email
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          {activeTab === 'phone' && (
-            <View style={styles.formContainer}>
-              <Text style={styles.label}>Phone number</Text>
-              <View style={styles.phoneInputContainer}>
-                <TouchableOpacity style={styles.countryCode}>
-                  <Text style={styles.countryCodeText}>+234</Text>
-                  <MaterialIcons name="arrow-drop-down" size={20} color="#000" />
-                </TouchableOpacity>
-                <View style={styles.divider} />
-                <TextInput
-                  style={styles.phoneInput}
-                  placeholder="Phone number"
-                  placeholderTextColor="#999"
-                  keyboardType="phone-pad"
-                  value={phoneNumber}
-                  onChangeText={setPhoneNumber}
-                />
-              </View>
-
-             
-              <TouchableOpacity 
-                style={[
-                  styles.loginButton,
-                  (!phoneNumber) && styles.loginButtonDisabled
-                ]}
-                onPress={handleLogin}
-                disabled={!phoneNumber}
-              >
-                <Text style={styles.loginButtonText}>Log in</Text>
-              </TouchableOpacity>
-
-            </View>
-          )}
-
-          {activeTab === 'email' && (
-            <View style={styles.formContainer}>
-              <Text style={styles.label}>Email or username</Text>
+            <Text style={styles.label}>Password</Text>
+            <View style={styles.passwordContainer}>
               <TextInput
-                style={styles.input}
-                placeholder="Email or username"
+                style={styles.passwordInput}
+                placeholder="Password"
                 placeholderTextColor="#999"
-                keyboardType="email-address"
+                secureTextEntry={!showPassword}
+                value={password}
+                onChangeText={setPassword}
                 autoCapitalize="none"
-                value={email}
-                onChangeText={setEmail}
+                autoCorrect={false}
+                editable={!isLoading}
               />
-
-              <Text style={styles.label}>Password</Text>
-              <View style={styles.passwordContainer}>
-                <TextInput
-                  style={styles.passwordInput}
-                  placeholder="Password"
-                  placeholderTextColor="#999"
-                  secureTextEntry={!showPassword}
-                  value={password}
-                  onChangeText={setPassword}
-                  autoCapitalize="none"
+              <TouchableOpacity onPress={() => setShowPassword(!showPassword)}>
+                <MaterialIcons
+                  name={showPassword ? 'visibility' : 'visibility-off'}
+                  size={20}
+                  color="#666"
                 />
-                <TouchableOpacity onPress={() => setShowPassword(!showPassword)}>
-                  <MaterialIcons
-                    name={showPassword ? 'visibility' : 'visibility-off'}
-                    size={20}
-                    color="#666"
-                  />
-                </TouchableOpacity>
-              </View>
-
-              <TouchableOpacity>
-                <Text style={styles.forgotPassword}>Forgot password?</Text>
               </TouchableOpacity>
-
-              <TouchableOpacity 
-                style={[
-                  styles.loginButton,
-                  (!email || !password) && styles.loginButtonDisabled
-                ]}
-                onPress={handleLogin}
-                disabled={!email || !password}
-              >
-                <Text style={styles.loginButtonText}>Log in</Text>
-              </TouchableOpacity>
-
-              
             </View>
-          )}
 
-          <View style={styles.footer}>
-            <Text style={styles.footerText}>Don't have an account? </Text>
-            <TouchableOpacity onPress={() => router.push('/auth/sign_up')}>
-              <Text style={styles.signUpText}>Sign up</Text>
+            <TouchableOpacity 
+              onPress={() => router.push('/auth/forgot_password')}
+              disabled={isLoading}
+            >
+              <Text style={styles.forgotPassword}>Forgot password?</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity 
+              style={[
+                styles.loginButton,
+                (!email.trim() || !password.trim() || isLoading) && styles.loginButtonDisabled
+              ]}
+              onPress={handleLogin}
+              disabled={!email.trim() || !password.trim() || isLoading}
+            >
+              {isLoading ? (
+                <ActivityIndicator color="white" size="small" />
+              ) : (
+                <Text style={styles.loginButtonText}>Log in</Text>
+              )}
+            </TouchableOpacity>
+
+            <View style={styles.dividerContainer}>
+              <View style={styles.line} />
+              <Text style={styles.orText}>OR</Text>
+              <View style={styles.line} />
+            </View>
+
+            <TouchableOpacity style={styles.googleButton} disabled={isLoading}>
+              <FontAwesome name="google" size={20} color="#DB4437" />
+              <Text style={styles.googleButtonText}>Continue with Google</Text>
             </TouchableOpacity>
           </View>
         </View>
       </KeyboardAvoidingView>
+
+      <View style={styles.footer}>
+        <Text style={styles.footerText}>Don't have an account? </Text>
+        <TouchableOpacity onPress={() => router.push('/auth/sign_up')}>
+          <Text style={styles.signUpText}>Sign up</Text>
+        </TouchableOpacity>
+      </View>
     </SafeAreaView>
   );
 }
@@ -173,6 +206,7 @@ const styles = StyleSheet.create({
   },
   keyboardView: {
     flex: 1,
+    paddingBottom: 80,
   },
   header: {
     flexDirection: 'row',
@@ -197,70 +231,15 @@ const styles = StyleSheet.create({
     marginTop: 20,
     marginBottom: 24,
   },
-  tabContainer: {
-    flexDirection: 'row',
-    borderBottomWidth: 1,
-    borderBottomColor: '#f0f0f0',
-    marginBottom: 24,
-  },
-  tab: {
-    flex: 1,
-    paddingVertical: 12,
-    alignItems: 'center',
-    borderBottomWidth: 2,
-    borderBottomColor: 'transparent',
-  },
-  activeTab: {
-    borderBottomColor: '#000',
-  },
-  tabText: {
-    fontSize: 16,
-    color: '#999',
-    fontWeight: '500',
-  },
-  activeTabText: {
-    color: '#000',
-    fontWeight: '600',
-  },
   formContainer: {
     flex: 1,
+    paddingTop: 20,
   },
   label: {
     fontSize: 14,
     fontWeight: '600',
     color: '#000',
     marginBottom: 8,
-  },
-  phoneInputContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#ddd',
-    borderRadius: 8,
-    backgroundColor: '#f9f9f9',
-    marginBottom: 16,
-  },
-  countryCode: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 16,
-  },
-  countryCodeText: {
-    fontSize: 16,
-    color: '#000',
-    fontWeight: '500',
-  },
-  divider: {
-    width: 1,
-    height: 24,
-    backgroundColor: '#ddd',
-  },
-  phoneInput: {
-    flex: 1,
-    paddingHorizontal: 12,
-    fontSize: 16,
-    color: '#000',
   },
   input: {
     borderWidth: 1,
@@ -352,12 +331,34 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: '#000',
   },
+  googleButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#ddd',
+    borderRadius: 8,
+    padding: 14,
+    backgroundColor: 'white',
+    marginBottom: 20,
+  },
+  googleButtonText: {
+    marginLeft: 8,
+    fontSize: 16,
+    fontWeight: '500',
+    color: '#000',
+  },
   footer: {
     flexDirection: 'row',
     justifyContent: 'center',
     paddingVertical: 20,
     borderTopWidth: 1,
     borderTopColor: '#f0f0f0',
+    backgroundColor: 'white',
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
   },
   footerText: {
     fontSize: 14,

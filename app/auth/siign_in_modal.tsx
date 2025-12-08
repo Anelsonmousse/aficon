@@ -72,11 +72,7 @@ export default function SignInModal({ visible, onClose, onSignUpPress }: SignInM
                             </View> */}
                             <TouchableOpacity style={styles.socialButton} onPress={handleContinue}>
                                 <FontAwesome name="user" size={20} color="#ccc" />
-                                <Text style={styles.socialButtonText}>use phone/email/username</Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity style={styles.socialButton}>
-                                <FontAwesome name="facebook" size={20} color="#1877F2" />
-                                <Text style={styles.socialButtonText}>Continue with Facebook</Text>
+                                <Text style={styles.socialButtonText}>use email</Text>
                             </TouchableOpacity>
 
                             <TouchableOpacity style={styles.socialButton}>

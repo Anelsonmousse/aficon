@@ -1,128 +1,126 @@
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useIsFocused } from '@react-navigation/native';
 import { useRouter } from 'expo-router';
-import { VideoView, useVideoPlayer } from 'expo-video';
-import { useEffect } from 'react';
-import { Dimensions, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useVideoPlayer, VideoView } from 'expo-video';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, Dimensions, FlatList, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { buildApiUrl, buildStorageUrl } from '../../constants/api';
 
 const { width } = Dimensions.get('window');
 const cardWidth = (width - 24) / 2; // Two columns with padding
 const cardHeight = cardWidth * 1.6; // Portrait: height is 1.6x width
 
-const categories = [
-  {
-    id: 'dance',
-    name: 'Dance',
-    videoUrl: 'http://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
-    creators: '245K',
-    videos: '12.4M',
-  },
-  {
-    id: 'comedy',
-    name: 'Comedy',
-    videoUrl: 'http://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4',
-    creators: '189K',
-    videos: '8.9M',
-  },
-  {
-    id: 'music',
-    name: 'Music',
-    videoUrl: 'http://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
-    creators: '312K',
-    videos: '15.2M',
-  },
-  {
-    id: 'fitness',
-    name: 'Fitness',
-    videoUrl: 'http://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4',
-    creators: '156K',
-    videos: '6.7M',
-  },
-  {
-    id: 'food',
-    name: 'Food',
-    videoUrl: 'http://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
-    creators: '278K',
-    videos: '11.3M',
-  },
-  {
-    id: 'fashion',
-    name: 'Fashion',
-    videoUrl: 'http://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4',
-    creators: '198K',
-    videos: '9.1M',
-  },
-  {
-    id: 'travel',
-    name: 'Travel',
-    videoUrl: 'http://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
-    creators: '167K',
-    videos: '7.4M',
-  },
-  {
-    id: 'gaming',
-    name: 'Gaming',
-    videoUrl: 'http://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4',
-    creators: '423K',
-    videos: '18.6M',
-  },
-  {
-    id: 'beauty',
-    name: 'Beauty',
-    videoUrl: 'http://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
-    creators: '234K',
-    videos: '10.8M',
-  },
-  {
-    id: 'sports',
-    name: 'Sports',
-    videoUrl: 'http://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4',
-    creators: '145K',
-    videos: '5.9M',
-  },
-  {
-    id: 'education',
-    name: 'Education',
-    videoUrl: 'http://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
-    creators: '112K',
-    videos: '4.2M',
-  },
-  {
-    id: 'pets',
-    name: 'Pets',
-    videoUrl: 'http://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4',
-    creators: '201K',
-    videos: '8.5M',
-  },
-];
+interface Category {
+  id: number;
+  name: string;
+  media: string;
+  video_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+interface CategoriesResponse {
+  data: Category[];
+  total_count: number;
+}
+
+// Helper function to format video count
+const formatVideoCount = (count: number): string => {
+  if (count >= 1000000) {
+    return `${(count / 1000000).toFixed(1)}M`;
+  } else if (count >= 1000) {
+    return `${(count / 1000).toFixed(1)}K`;
+  }
+  return count.toString();
+};
 
 export default function CategoryScreen() {
   const isFocused = useIsFocused();
   const router = useRouter();
+  const colorScheme = useColorScheme();
+  const isDark = colorScheme === 'dark';
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetchCategories();
+  }, []);
+
+  const dynamicStyles = {
+    safeArea: { backgroundColor: isDark ? '#000' : '#fff' },
+    container: { backgroundColor: isDark ? '#000' : '#fff' },
+    header: { backgroundColor: isDark ? '#000' : '#fff' },
+    headerTitle: { color: isDark ? '#fff' : '#000' },
+    loadingText: { color: isDark ? '#fff' : '#000' },
+    errorText: { color: isDark ? '#fff' : '#000' },
+    emptyText: { color: isDark ? '#999' : '#666' },
+    categoryCard: { backgroundColor: isDark ? '#1a1a1a' : '#f5f5f5' },
+    categoryVideoPlaceholder: { backgroundColor: isDark ? '#1a1a1a' : '#e0e0e0' },
+  };
+
+  const fetchCategories = async () => {
+    try {
+      setIsLoading(true);
+      setError(null);
+
+      // Fetch categories from API
+      const url = `${buildApiUrl('api/categories/')}?limit=20&offset=0`;
+      const response = await fetch(url, {
+        method: 'GET',
+        headers: {
+          'accept': 'application/json',
+        },
+      });
+
+      const data: CategoriesResponse = await response.json();
+
+      if (response.ok) {
+        setCategories(data.data || []);
+      } else {
+        const errorMsg = typeof data === 'string' ? data : (data as any).message || 'Failed to load categories';
+        setError(errorMsg);
+        Alert.alert('Error', errorMsg);
+      }
+    } catch (error) {
+      console.error('Error fetching categories:', error);
+      setError('Unable to load categories. Please check your internet connection.');
+      Alert.alert('Error', 'Unable to load categories. Please check your internet connection.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
   interface CategoryCardProps {
-    item: typeof categories[0];
+    item: Category;
     index: number;
+    dynamicStyles: {
+      categoryCard: { backgroundColor: string };
+      categoryVideoPlaceholder: { backgroundColor: string };
+    };
   }
 
-  const CategoryCard = ({ item, index }: CategoryCardProps) => {
-    const player = useVideoPlayer(item.videoUrl, (player) => {
+  const CategoryCard = ({ item, index, dynamicStyles }: CategoryCardProps) => {
+    const videoUrl = buildStorageUrl(item.media);
+    const player = useVideoPlayer(videoUrl, (player) => {
       player.loop = true;
       player.muted = true;
     });
 
     useEffect(() => {
-      if (isFocused) {
+      if (isFocused && videoUrl) {
         player.play();
       } else {
         player.pause();
       }
-    }, [isFocused, player]);
+    }, [isFocused, player, videoUrl]);
 
     return (
       <Pressable
         style={[
           styles.categoryCard,
+          dynamicStyles.categoryCard,
           { marginRight: index % 2 === 0 ? 8 : 0 }
         ]}
         onPress={() => {
@@ -131,33 +129,70 @@ export default function CategoryScreen() {
           console.log('Navigate to category:', item.id, item.name);
         }}
       >
-        <VideoView
-          player={player}
-          style={styles.categoryVideo}
-          contentFit="cover"
-          nativeControls={false}
-          allowsFullscreen={false}
-          allowsPictureInPicture={false}
-        />
+        {videoUrl ? (
+          <VideoView
+            player={player}
+            style={styles.categoryVideo}
+            contentFit="cover"
+            nativeControls={false}
+            allowsFullscreen={false}
+            allowsPictureInPicture={false}
+          />
+        ) : (
+          <View style={[styles.categoryVideoPlaceholder, dynamicStyles.categoryVideoPlaceholder]} />
+        )}
         <View style={styles.categoryOverlay}>
           <View style={styles.gradientOverlay} />
           <View style={styles.headerRow}>
             <Text style={styles.categoryName}>{item.name}</Text>
           </View>
           <View style={styles.categoryStats}>
-            <Text style={styles.categoryStatText}>{item.creators} creators</Text>
-            <Text style={styles.categoryStatText}>• {item.videos} videos</Text>
+            <Text style={styles.categoryStatText}>{formatVideoCount(item.video_count)} videos</Text>
           </View>
         </View>
       </Pressable>
     );
   };
 
+  if (isLoading) {
+    return (
+      <SafeAreaView style={[styles.safeArea, dynamicStyles.safeArea]} edges={['top']}>
+        <View style={[styles.container, dynamicStyles.container]}>
+          <View style={[styles.header, dynamicStyles.header]}>
+            <Text style={[styles.headerTitle, dynamicStyles.headerTitle]}>Categories</Text>
+          </View>
+          <View style={styles.loadingContainer}>
+            <ActivityIndicator size="large" color="#20D5EC" />
+            <Text style={[styles.loadingText, dynamicStyles.loadingText]}>Loading categories...</Text>
+          </View>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (error && categories.length === 0) {
+    return (
+      <SafeAreaView style={[styles.safeArea, dynamicStyles.safeArea]} edges={['top']}>
+        <View style={[styles.container, dynamicStyles.container]}>
+          <View style={[styles.header, dynamicStyles.header]}>
+            <Text style={[styles.headerTitle, dynamicStyles.headerTitle]}>Categories</Text>
+          </View>
+          <View style={styles.errorContainer}>
+            <Text style={[styles.errorText, dynamicStyles.errorText]}>{error}</Text>
+            <Pressable style={styles.retryButton} onPress={fetchCategories}>
+              <Text style={styles.retryButtonText}>Retry</Text>
+            </Pressable>
+          </View>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <View style={styles.container}>
-        <View style={styles.header}>
-          <Text style={styles.headerTitle}>Categories</Text>
+    <SafeAreaView style={[styles.safeArea, dynamicStyles.safeArea]} edges={['top']}>
+      <View style={[styles.container, dynamicStyles.container]}>
+        <View style={[styles.header, dynamicStyles.header]}>
+          <Text style={[styles.headerTitle, dynamicStyles.headerTitle]}>Categories</Text>
         </View>
 
         <FlatList
@@ -166,13 +201,19 @@ export default function CategoryScreen() {
             <CategoryCard 
               item={item} 
               index={index}
+              dynamicStyles={dynamicStyles}
             />
           )}
-          keyExtractor={(item) => item.id}
+          keyExtractor={(item) => item.id.toString()}
           numColumns={2}
           contentContainerStyle={styles.gridContent}
           columnWrapperStyle={styles.row}
           showsVerticalScrollIndicator={false}
+          ListEmptyComponent={
+            <View style={styles.emptyContainer}>
+              <Text style={[styles.emptyText, dynamicStyles.emptyText]}>No categories available</Text>
+            </View>
+          }
         />
       </View>
     </SafeAreaView>
@@ -182,21 +223,17 @@ export default function CategoryScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#000',
   },
   container: {
     flex: 1,
-    backgroundColor: '#000',
   },
   header: {
     paddingHorizontal: 16,
     paddingVertical: 20,
-    backgroundColor: '#000',
   },
   headerTitle: {
-    fontSize: 28,
+    fontSize: Platform.OS === 'android' ? 24 : 28,
     fontWeight: '700',
-    color: '#fff',
     letterSpacing: -0.5,
   },
   gridContent: {
@@ -212,7 +249,6 @@ const styles = StyleSheet.create({
     height: cardHeight,
     borderRadius: 16,
     overflow: 'hidden',
-    backgroundColor: '#1a1a1a',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
@@ -233,10 +269,10 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.4)',
   },
   categoryName: {
-    fontSize: 24,
+    fontSize: Platform.OS === 'android' ? 18 : 24,
     fontWeight: '700',
     color: '#fff',
-    marginBottom: 8,
+    marginBottom: 4,
     textShadowColor: 'rgba(0,0,0,0.8)',
     textShadowOffset: { width: 0, height: 2 },
     textShadowRadius: 4,
@@ -251,15 +287,61 @@ const styles = StyleSheet.create({
   categoryStats: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 4,
     zIndex: 1,
   },
   categoryStatText: {
-    fontSize: 12,
+    fontSize: Platform.OS === 'android' ? 9 : 12,
     fontWeight: '500',
     color: 'rgba(255,255,255,0.9)',
     textShadowColor: 'rgba(0,0,0,0.8)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 2,
+  },
+  categoryVideoPlaceholder: {
+    width: '100%',
+    height: '100%',
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 16,
+  },
+  loadingText: {
+    fontSize: Platform.OS === 'android' ? 14 : 16,
+    fontWeight: '500',
+  },
+  errorContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 24,
+    gap: 16,
+  },
+  errorText: {
+    fontSize: Platform.OS === 'android' ? 14 : 16,
+    textAlign: 'center',
+    marginBottom: 8,
+  },
+  retryButton: {
+    backgroundColor: '#20D5EC',
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 8,
+  },
+  retryButtonText: {
+    color: '#fff',
+    fontSize: Platform.OS === 'android' ? 14 : 16,
+    fontWeight: '600',
+  },
+  emptyContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: 40,
+  },
+  emptyText: {
+    fontSize: Platform.OS === 'android' ? 14 : 16,
   },
 });
