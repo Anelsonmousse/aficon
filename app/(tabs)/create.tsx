@@ -292,9 +292,9 @@ export default function CreateScreen() {
               )}
             </Pressable>
             
-            {isRecording && (
-              <Text style={styles.recordingText}>🔴 Recording... (hold for 1+ sec)</Text>
-            )}
+            {/* {isRecording && (
+              <Text style={styles.recordingText}>🔴 Recording</Text>
+            )} */}
           </View>
         </View>
       </CameraView>
