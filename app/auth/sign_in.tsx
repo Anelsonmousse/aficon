@@ -191,7 +191,7 @@ export default function SignIn() {
 
       <View style={styles.footer}>
         <Text style={styles.footerText}>Don't have an account? </Text>
-        <TouchableOpacity onPress={() => router.push('/auth/sign_up')}>
+        <TouchableOpacity onPress={() => router.push('/auth/sign_up_page')}>
           <Text style={styles.signUpText}>Sign up</Text>
         </TouchableOpacity>
       </View>
@@ -293,7 +293,8 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   loginButtonDisabled: {
-    backgroundColor: '#ffb3c9',
+    backgroundColor: '#20D5EC',
+    opacity: 0.5,
   },
   loginButtonText: {
     color: 'white',

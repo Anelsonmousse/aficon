@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import 'react-native-reanimated';
 
 import { ThemeProvider, useTheme } from '@/contexts/ThemeContext';
+import { UploadProvider } from '@/contexts/UploadContext';
 
 export const unstable_settings = {
   anchor: '(tabs)',
@@ -14,7 +15,8 @@ function RootLayoutContent() {
 
   return (
     <NavigationThemeProvider value={effectiveTheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <Stack>
+      <UploadProvider>
+        <Stack>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="auth" options={{ headerShown: false, presentation: 'card' }} />
         <Stack.Screen name="edit-profile" options={{ headerShown: false, presentation: 'card' }} />
@@ -24,8 +26,10 @@ function RootLayoutContent() {
         <Stack.Screen name="privacy" options={{ headerShown: false, presentation: 'card' }} />
         <Stack.Screen name="help-center" options={{ headerShown: false, presentation: 'card' }} />
         <Stack.Screen name="become-sponsor" options={{ headerShown: false, presentation: 'card' }} />
+        <Stack.Screen name="upload" options={{ headerShown: false, presentation: 'card' }} />
         <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
-      </Stack>
+        </Stack>
+      </UploadProvider>
       <StatusBar style={effectiveTheme === 'dark' ? 'light' : 'dark'} />
     </NavigationThemeProvider>
   );

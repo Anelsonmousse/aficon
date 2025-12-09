@@ -148,6 +148,9 @@ export default function ProfileScreen() {
       try {
         const accessToken = await AsyncStorage.getItem('accessToken');
         
+        // Console log access token for debugging
+        console.log('Access Token:', accessToken);
+        
         if (!accessToken) {
           console.log('No access token found');
           setIsLoadingUser(false);

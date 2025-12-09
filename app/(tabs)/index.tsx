@@ -1,4 +1,5 @@
-import { convertGsUrlToHttps } from '@/constants/api';
+import { buildApiUrl, buildStorageUrl, convertGsUrlToHttps } from '@/constants/api';
+import { useUpload } from '@/contexts/UploadContext';
 import { Feather, FontAwesome, Ionicons, MaterialIcons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useIsFocused } from '@react-navigation/native';
@@ -20,76 +21,138 @@ type CachedVideos = {
   [key: string]: string;
 };
 
+interface PostUserInfo {
+  user_name: string;
+  first_name: string | null;
+  last_name: string | null;
+  profile_picture: string | null;
+}
 
-const videoData = [
-  {
-    id: '1',
-    userId: 'user1',
-    videoUrl: 'http://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
-    username: '@creative_user',
-    caption: 'Amazing nature footage! 🌿✨ #nature #beautiful',
-    likes: '125.4K',
-    comments: '2.1K',
-    saves: '15.7K',
-    music: 'Original Sound - creative_user',
-  },
-  {
-    id: '2',
-    userId: 'user2',
-    videoUrl: 'http://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4',
-    username: '@tech_lover',
-    caption: 'Check out this cool animation! 🎬 #animation #art',
-    likes: '89.7K',
-    comments: '1.5K',
-    saves: '8.9K',
-    music: 'Trending Sound - tech_lover',
-  },
-  {
-    id: '3',
-    userId: 'user3',
-    videoUrl: 'http://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
-    username: '@dance_queen',
-    caption: 'New dance routine! 💃 #dance #choreography',
-    likes: '256.8K',
-    comments: '4.3K',
-    saves: '32.1K',
-    music: 'Popular Song - dance_queen',
-  },
-  {
-    id: '4',
-    userId: 'user4',
-    videoUrl: 'http://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4',
-    username: '@travel_diaries',
-    caption: 'Beautiful landscapes from my trip! 🌄 #travel #wanderlust',
-    likes: '187.3K',
-    comments: '3.2K',
-    saves: '21.5K',
-    music: 'Travel Vibe - travel_diaries',
-  },
-  {
-    id: '5',
-    userId: 'user5',
-    videoUrl: 'https://storage.googleapis.com/africon-artifacts/jobout/manifest.m3u8',
-    username: '@jobout_user',
-    caption: 'Check out this amazing content! 🎥 #video #content',
-    likes: '150.2K',
-    comments: '2.8K',
-    saves: '18.3K',
-    music: 'Original Sound - jobout_user',
-  },
-];
+interface PostCategoryInfo {
+  id: number;
+  name: string;
+}
+
+interface Post {
+  id: number;
+  description: string;
+  category_id: number;
+  user_id: number;
+  comments: number;
+  likes: number;
+  saves: number;
+  votes: number;
+  media_type: string;
+  source_media: string;
+  hls_media: string | null;
+  user_info: PostUserInfo;
+  category_info: PostCategoryInfo;
+  created_at: string;
+  updated_at: string;
+}
+
+interface PostsResponse {
+  data: Post[];
+  total_count: number;
+}
+
+interface VideoItem {
+  id: string;
+  userId: string;
+  videoUrl: string;
+  username: string;
+  caption: string;
+  likes: string;
+  comments: string;
+  saves: string;
+  votes: string;
+  music: string;
+  profilePicture?: string;
+}
+
+// Helper function to format numbers
+const formatNumber = (num: number): string => {
+  if (num >= 1000000) {
+    return (num / 1000000).toFixed(1) + 'M';
+  } else if (num >= 1000) {
+    return (num / 1000).toFixed(1) + 'K';
+  }
+  return num.toString();
+};
 
 export default function HomeScreen() {
   const [currentVideoIndex, setCurrentVideoIndex] = useState(0);
   const flatListRef = useRef(null);
   const isFocused = useIsFocused();
   const insets = useSafeAreaInsets();
+  const { uploadStatus } = useUpload();
   const [downloadProgress, setDownloadProgress] = useState<DownloadProgress>({});
   const [cachedVideos, setCachedVideos] = useState<CachedVideos>({});
   const [preloadedVideos, setPreloadedVideos] = useState<CachedVideos>({});
   const preloadingRef = useRef(new Set<string>());
+  const [videoData, setVideoData] = useState<VideoItem[]>([]);
+  const [isLoadingVideos, setIsLoadingVideos] = useState(true);
 
  const [showSignUpModal, setShowSignUpModal] = useState(false);
+
+  // Fetch posts from API
+  useEffect(() => {
+    fetchPosts();
+  }, []);
+
+  const fetchPosts = async () => {
+    try {
+      setIsLoadingVideos(true);
+      const token = await AsyncStorage.getItem('accessToken');
+      
+      if (!token) {
+        setIsLoadingVideos(false);
+        return;
+      }
+
+      const url = `${buildApiUrl('api/activites/posts/')}?limit=10&offset=0`;
+      const response = await fetch(url, {
+        method: 'GET',
+        headers: {
+          'accept': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        },
+      });
+
+      const data: PostsResponse = await response.json();
+
+      if (response.ok && data.data) {
+        // Map API posts to video items
+        const mappedVideos: VideoItem[] = data.data.map((post) => {
+          // Use hls_media if available, otherwise use source_media
+          const mediaPath = post.hls_media || post.source_media;
+          const videoUrl = buildStorageUrl(mediaPath);
+          
+          return {
+            id: post.id.toString(),
+            userId: post.user_id.toString(),
+            videoUrl: videoUrl,
+            username: `@${post.user_info.user_name}`,
+            caption: post.description || '',
+            likes: formatNumber(post.likes),
+            comments: formatNumber(post.comments),
+            saves: formatNumber(post.saves),
+            votes: formatNumber(post.votes),
+            music: 'Original Sound',
+            profilePicture: post.user_info.profile_picture ? buildStorageUrl(post.user_info.profile_picture) : undefined,
+          };
+        });
+
+        setVideoData(mappedVideos);
+      } else {
+        console.error('Error fetching posts:', data);
+      }
+    } catch (error) {
+      console.error('Error fetching posts:', error);
+    } finally {
+      setIsLoadingVideos(false);
+    }
+  };
 
   // Check if user is logged in before showing sign up modal
   useEffect(() => {
@@ -146,7 +209,7 @@ export default function HomeScreen() {
     }
   }, [currentVideoIndex]);
 
-  const preloadVideo = async (video: typeof videoData[0]) => {
+  const preloadVideo = async (video: VideoItem) => {
     try {
       const fileName = `${video.id}.mp4`;
       const fileUri = `${FileSystem.cacheDirectory}${fileName}`;
@@ -193,7 +256,7 @@ export default function HomeScreen() {
     }
   };
 
-  const downloadVideo = async (video: typeof videoData[0]) => {
+  const downloadVideo = async (video: VideoItem) => {
     try {
       const fileName = `${video.id}_downloaded.mp4`;
       const fileUri = `${FileSystem.documentDirectory}${fileName}`;
@@ -231,7 +294,7 @@ export default function HomeScreen() {
     }
   };
 
-  const VideoItem = ({ item, index, navBarHeight }: { item: typeof videoData[0], index: number, navBarHeight: number }) => {
+  const VideoItem = ({ item, index, navBarHeight }: { item: VideoItem, index: number, navBarHeight: number }) => {
     const router = useRouter();
     const [isPlaying, setIsPlaying] = useState(false);
     const [showSeekBar, setShowSeekBar] = useState(false);
@@ -242,6 +305,7 @@ export default function HomeScreen() {
     const [isBookmarked, setIsBookmarked] = useState(false);
     const [showCommentModal, setShowCommentModal] = useState(false);
     const [commentText, setCommentText] = useState('');
+    const [videoAspectRatio, setVideoAspectRatio] = useState<number | null>(null);
     const hideSeekBarTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
     const playTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const playerRef = useRef<any>(null);
@@ -288,25 +352,109 @@ export default function HomeScreen() {
     
     const player = useVideoPlayer(videoSource, playerConfigCallback);
     
+    // Get video dimensions to calculate aspect ratio
+    useEffect(() => {
+      if (!player) return;
+
+      const checkDimensions = () => {
+        try {
+          console.log('🔍 Checking video dimensions for player:', player);
+          console.log('🔍 Player status:', player.status);
+          console.log('🔍 Player object keys:', Object.keys(player));
+          
+          // Try multiple ways to get video dimensions
+          // Method 1: Check player's naturalSize property
+          const naturalSize = (player as any).naturalSize;
+          console.log('🔍 naturalSize:', naturalSize);
+          if (naturalSize && naturalSize.width && naturalSize.height) {
+            const aspectRatio = naturalSize.width / naturalSize.height;
+            console.log('📐 Got aspect ratio from naturalSize:', aspectRatio, naturalSize);
+            setVideoAspectRatio(aspectRatio);
+            return;
+          }
+
+          // Method 2: Check player's currentItem property
+          const currentItem = (player as any).currentItem;
+          console.log('🔍 currentItem:', currentItem);
+          if (currentItem && currentItem.naturalSize) {
+            const aspectRatio = currentItem.naturalSize.width / currentItem.naturalSize.height;
+            console.log('📐 Got aspect ratio from currentItem:', aspectRatio);
+            setVideoAspectRatio(aspectRatio);
+            return;
+          }
+
+          // Method 3: Check all properties on player
+          const playerAny = player as any;
+          if (playerAny.width && playerAny.height) {
+            const aspectRatio = playerAny.width / playerAny.height;
+            console.log('📐 Got aspect ratio from player.width/height:', aspectRatio);
+            setVideoAspectRatio(aspectRatio);
+            return;
+          }
+
+          // Method 4: Try accessing through player's internal properties
+          const playerInternal = playerAny._nativeRef || playerAny.nativeRef || playerAny._player;
+          console.log('🔍 playerInternal:', playerInternal);
+          if (playerInternal) {
+            const size = playerInternal.naturalSize || playerInternal.videoSize || playerInternal.size;
+            if (size && size.width && size.height) {
+              const aspectRatio = size.width / size.height;
+              console.log('📐 Got aspect ratio from internal ref:', aspectRatio);
+              setVideoAspectRatio(aspectRatio);
+              return;
+            }
+          }
+
+          console.log('⚠️ Could not determine video dimensions, defaulting to 9:16');
+          console.log('⚠️ Full player object:', JSON.stringify(player, null, 2));
+          // Default to portrait (9:16) if we can't determine
+          setVideoAspectRatio(9 / 16);
+        } catch (error) {
+          console.error('❌ Error getting video dimensions:', error);
+          // Default to portrait on error
+          setVideoAspectRatio(9 / 16);
+        }
+      };
+
+      // Check immediately if player is ready
+      if (player.status === 'readyToPlay') {
+        // Add a delay to ensure dimensions are available
+        setTimeout(checkDimensions, 1000);
+      }
+
+      // Listen to status changes
+      const subscription = player.addListener('statusChange', (status: any) => {
+        console.log('📊 Player status changed:', status);
+        if (status.status === 'readyToPlay') {
+          // Add a delay to ensure dimensions are available
+          setTimeout(checkDimensions, 1000);
+        }
+      });
+
+      return () => {
+        subscription?.remove();
+      };
+    }, [player]);
+    
     // Track player instance changes
     const previousPlayerRef = useRef<any>(null);
     useEffect(() => {
       if (previousPlayerRef.current !== player) {
         previousPlayerRef.current = player;
+        setVideoAspectRatio(null); // Reset aspect ratio when player changes
       }
     }, [player, item.id]);
     
-    // Monitor player status changes for HLS streams and auto-play when ready
+    // Monitor player status changes and auto-play when ready
     useEffect(() => {
-      if (isHlsStream && player.status === 'readyToPlay' && index === currentVideoIndex && isFocused) {
-        if (!isPlaying && !isManuallyPausedRef.current) {
-          try {
-            player.play();
-            setIsPlaying(true);
-            hasInitiatedPlayRef.current = true;
-          } catch (error) {
-            // Error playing HLS when ready
-          }
+      const shouldPlay = index === currentVideoIndex && isFocused;
+      if (shouldPlay && player.status === 'readyToPlay' && !isPlaying && !isManuallyPausedRef.current && !hasInitiatedPlayRef.current) {
+        try {
+          player.play();
+          setIsPlaying(true);
+          hasInitiatedPlayRef.current = true;
+        } catch (error) {
+          console.error('Error auto-playing video when ready:', error);
         }
       }
     }, [isHlsStream, player.status, index, currentVideoIndex, isFocused, isPlaying, player]);
@@ -334,6 +482,7 @@ export default function HomeScreen() {
         isManuallyPausedRef.current = false;
         hasInitiatedPlayRef.current = false;
         lastActiveIndexRef.current = index;
+        setIsPlaying(false); // Reset playing state when switching videos
       }
       
       // Clear any pending play timeout
@@ -344,21 +493,33 @@ export default function HomeScreen() {
       
       // Only auto-play if video should play, is not playing, hasn't been manually paused, and hasn't initiated play yet
       if (shouldPlay && !isPlaying && !isManuallyPausedRef.current && !hasInitiatedPlayRef.current) {
-        const isHlsStream = item.videoUrl.includes('.m3u8');
-        // For HLS streams, wait longer for the player to be ready
-        const delay = isHlsStream ? 1000 : 100;
-        
-        playTimeoutRef.current = setTimeout(() => {
+        const tryPlay = () => {
           try {
             if (currentPlayer) {
+              // Try to play immediately if player exists
               currentPlayer.play();
               setIsPlaying(true);
               hasInitiatedPlayRef.current = true;
             }
           } catch (error) {
-            // Play error
+            console.error('Error auto-playing video:', error);
+            // If play fails, try again after a short delay
+            playTimeoutRef.current = setTimeout(() => {
+              try {
+                if (currentPlayer) {
+                  currentPlayer.play();
+                  setIsPlaying(true);
+                  hasInitiatedPlayRef.current = true;
+                }
+              } catch (retryError) {
+                console.error('Error retrying auto-play:', retryError);
+              }
+            }, 200) as any;
           }
-        }, delay);
+        };
+
+        // Try to play immediately
+        tryPlay();
       } else if (!shouldPlay && isPlaying) {
         // Video is no longer visible, pause it
         try {
@@ -379,7 +540,7 @@ export default function HomeScreen() {
           playTimeoutRef.current = null;
         }
       };
-    }, [index, currentVideoIndex, isFocused]);
+    }, [index, currentVideoIndex, isFocused, isPlaying, player]);
 
     const togglePlayPause = () => {
       try {
@@ -476,9 +637,40 @@ export default function HomeScreen() {
       }
     };
 
+    // Calculate video container dimensions based on aspect ratio
+    const containerHeight = height - navBarHeight;
+    let videoWrapperStyle: any = { ...styles.videoWrapper };
+    
+    if (videoAspectRatio) {
+      console.log('📐 Using aspect ratio:', videoAspectRatio, 'for video:', item.id);
+      if (videoAspectRatio < 1) {
+        // Portrait video (9:16 or similar) - full height, centered width
+        const videoWidth = containerHeight * videoAspectRatio;
+        console.log('📐 Portrait video - width:', videoWidth, 'height:', containerHeight);
+        videoWrapperStyle = {
+          ...styles.videoWrapper,
+          width: videoWidth,
+          height: containerHeight,
+          alignSelf: 'center' as const,
+        };
+      } else {
+        // Landscape video (16:9 or similar) - full width, centered height
+        const videoHeight = width / videoAspectRatio;
+        console.log('📐 Landscape video - width:', width, 'height:', videoHeight);
+        videoWrapperStyle = {
+          ...styles.videoWrapper,
+          width: width,
+          height: videoHeight,
+          alignSelf: 'center' as const,
+        };
+      }
+    } else {
+      console.log('⚠️ No aspect ratio available, using default wrapper style');
+    }
+
     return (
       <View 
-        style={[styles.videoContainer, { height: height - navBarHeight }]}
+        style={[styles.videoContainer, { height: containerHeight }]}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
       >
@@ -488,7 +680,7 @@ export default function HomeScreen() {
           delayLongPress={800}
         >
           <View style={StyleSheet.absoluteFill}>
-        <View style={styles.videoWrapper} pointerEvents="box-none">
+        <View style={videoWrapperStyle} pointerEvents="box-none">
           <VideoView
             player={player}
             style={styles.video}
@@ -525,10 +717,17 @@ export default function HomeScreen() {
             <View style={styles.profileContainer}>
               <Pressable onPress={handleProfilePress}>
                 <View style={styles.profileImage}>
-                  <Image 
-                    source={require('../../assets/images/User.png')} 
-                    style={{ width: 48, height: 48, borderRadius: 18 }}
-                  />
+                  {item.profilePicture ? (
+                    <Image 
+                      source={{ uri: item.profilePicture }} 
+                      style={{ width: 48, height: 48, borderRadius: 18 }}
+                    />
+                  ) : (
+                    <Image 
+                      source={require('../../assets/images/User.png')} 
+                      style={{ width: 48, height: 48, borderRadius: 18 }}
+                    />
+                  )}
                 </View>
               </Pressable>
               <View style={styles.followButton}>
@@ -823,7 +1022,28 @@ export default function HomeScreen() {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.container}>
-        <View style={styles.topNav}>
+        {/* Upload Status Indicator */}
+        {uploadStatus.status && (
+          <View style={[
+            styles.uploadStatusContainer,
+            uploadStatus.status === 'success' && styles.uploadStatusSuccess,
+            uploadStatus.status === 'error' && styles.uploadStatusError,
+            uploadStatus.status === 'uploading' && styles.uploadStatusUploading,
+          ]}>
+            {uploadStatus.status === 'uploading' && (
+              <ActivityIndicator size="small" color="#fff" style={styles.uploadStatusIcon} />
+            )}
+            {uploadStatus.status === 'success' && (
+              <Ionicons name="checkmark-circle" size={16} color="#fff" style={styles.uploadStatusIcon} />
+            )}
+            {uploadStatus.status === 'error' && (
+              <Ionicons name="close-circle" size={16} color="#fff" style={styles.uploadStatusIcon} />
+            )}
+            <Text style={styles.uploadStatusText}>{uploadStatus.message}</Text>
+          </View>
+        )}
+        
+        <View style={[styles.topNav, uploadStatus.status && { top: Platform.OS === 'ios' ? 50 : 60 }]}>
           <Pressable style={styles.followingButton}>
             <Text style={[styles.navText, styles.activeNav]}>Following</Text>
             <View style={styles.activeIndicator} />
@@ -833,24 +1053,35 @@ export default function HomeScreen() {
           </Pressable>
         </View>
 
-        <FlatList
-          ref={flatListRef}
-          data={videoData}
-          renderItem={({ item, index }) => <VideoItem item={item} index={index} navBarHeight={navBarHeight} />}
-          keyExtractor={(item, index) => `${item.id}-${index}`}
-          pagingEnabled
-          showsVerticalScrollIndicator={false}
-          onViewableItemsChanged={onViewableItemsChanged}
-          viewabilityConfig={viewabilityConfig}
-          snapToInterval={height - navBarHeight}
-          snapToAlignment="start"
-          decelerationRate="fast"
-          getItemLayout={(data, index) => ({
-            length: height - navBarHeight,
-            offset: (height - navBarHeight) * index,
-            index,
-          })}
-        />
+        {isLoadingVideos ? (
+          <View style={styles.loadingContainer}>
+            <ActivityIndicator size="large" color="#20D5EC" />
+            <Text style={styles.loadingText}>Loading videos...</Text>
+          </View>
+        ) : videoData.length === 0 ? (
+          <View style={styles.emptyContainer}>
+            <Text style={styles.emptyText}>No videos available</Text>
+          </View>
+        ) : (
+          <FlatList
+            ref={flatListRef}
+            data={videoData}
+            renderItem={({ item, index }) => <VideoItem item={item} index={index} navBarHeight={navBarHeight} />}
+            keyExtractor={(item, index) => `${item.id}-${index}`}
+            pagingEnabled
+            showsVerticalScrollIndicator={false}
+            onViewableItemsChanged={onViewableItemsChanged}
+            viewabilityConfig={viewabilityConfig}
+            snapToInterval={height - navBarHeight}
+            snapToAlignment="start"
+            decelerationRate="fast"
+            getItemLayout={(data, index) => ({
+              length: height - navBarHeight,
+              offset: (height - navBarHeight) * index,
+              index,
+            })}
+          />
+        )}
           <SignUp 
           visible={showSignUpModal} 
           onClose={() => setShowSignUpModal(false)}
@@ -881,8 +1112,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#000',
   },
   videoWrapper: {
-    width: '100%',
-    height: '100%',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -957,9 +1186,38 @@ const styles = StyleSheet.create({
     zIndex: 1,
     pointerEvents: 'box-none',
   },
+  uploadStatusContainer: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    zIndex: 1000,
+  },
+  uploadStatusUploading: {
+    backgroundColor: '#20D5EC',
+  },
+  uploadStatusSuccess: {
+    backgroundColor: '#4CAF50',
+  },
+  uploadStatusError: {
+    backgroundColor: '#F44336',
+  },
+  uploadStatusIcon: {
+    marginRight: 8,
+  },
+  uploadStatusText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '600',
+  },
   topNav: {
     position: 'absolute',
-    top: 20,
+    top: Platform.OS === 'ios' ? 40 : 60,
     left: 0,
     right: 0,
     flexDirection: 'row',
@@ -1234,5 +1492,26 @@ const styles = StyleSheet.create({
   replyTime: {
     fontSize: 11,
     color: '#999',
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#000',
+  },
+  loadingText: {
+    color: '#fff',
+    marginTop: 16,
+    fontSize: 16,
+  },
+  emptyContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#000',
+  },
+  emptyText: {
+    color: '#fff',
+    fontSize: 16,
   },
 });

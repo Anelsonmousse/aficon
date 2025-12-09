@@ -1,0 +1,11 @@
+ app.json                     |   8 [32m+[m
+ app/(tabs)/create.tsx        | 172 [32m+++++++++++[m[31m---[m
+ app/(tabs)/index.tsx         | 167 [32m+++[m[31m-----------[m
+ app/(tabs)/profile.tsx       |  32 [32m+[m[31m--[m
+ app/auth/create_password.tsx |  14 [31m--[m
+ app/auth/sign_in.tsx         |   2 [32m+[m[31m-[m
+ constants/api.ts             |  25 [31m--[m
+ package.json                 |   8 [32m+[m[31m-[m
+ tsconfig.json                |   2 [32m+[m[31m-[m
+ yarn.lock                    | 529 [32m++++++++++++++++++++++++++[m[31m-----------------[m
+ 10 files changed, 508 insertions(+), 451 deletions(-)
