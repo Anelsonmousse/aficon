@@ -5,7 +5,7 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Dimensions, FlatList, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { buildApiUrl, buildStorageUrl } from '../../constants/api';
+import { buildApiUrl, buildStorageUrl, fetchWithAuth } from '../../constants/api';
 
 const { width } = Dimensions.get('window');
 const cardWidth = (width - 24) / 2; // Two columns with padding
@@ -67,7 +67,7 @@ export default function CategoryScreen() {
 
       // Fetch categories from API
       const url = `${buildApiUrl('api/categories/')}?limit=20&offset=0`;
-      const response = await fetch(url, {
+      const response = await fetchWithAuth(url, {
         method: 'GET',
         headers: {
           'accept': 'application/json',

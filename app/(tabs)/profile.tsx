@@ -1,4 +1,4 @@
-import { buildApiUrl, buildStorageUrl } from '@/constants/api';
+import { buildApiUrl, buildStorageUrl, fetchWithAuth } from '@/constants/api';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { FontAwesome, Ionicons, MaterialIcons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -147,9 +147,11 @@ export default function ProfileScreen() {
     const fetchUserData = async () => {
       try {
         const accessToken = await AsyncStorage.getItem('accessToken');
+        const refreshToken = await AsyncStorage.getItem('refreshToken');
         
-        // Console log access token for debugging
+        // Console log tokens for debugging
         console.log('Access Token:', accessToken);
+        console.log('Refresh Token:', refreshToken);
         
         if (!accessToken) {
           console.log('No access token found');
@@ -157,11 +159,10 @@ export default function ProfileScreen() {
           return;
         }
 
-        const response = await fetch(buildApiUrl('/user/me/'), {
+        const response = await fetchWithAuth(buildApiUrl('/user/me/'), {
           method: 'GET',
           headers: {
             'accept': 'application/json',
-            'Authorization': `Bearer ${accessToken}`,
           },
         });
 
@@ -230,11 +231,10 @@ export default function ProfileScreen() {
         return;
       }
 
-      const response = await fetch(buildApiUrl('/user/me/'), {
+      const response = await fetchWithAuth(buildApiUrl('/user/me/'), {
         method: 'GET',
         headers: {
           'accept': 'application/json',
-          'Authorization': `Bearer ${accessToken}`,
         },
       });
 
@@ -347,11 +347,10 @@ export default function ProfileScreen() {
       formData.append('remove', 'false');
 
       // Make API call
-      const response = await fetch(buildApiUrl('/user/profile_image/'), {
+      const response = await fetchWithAuth(buildApiUrl('/user/profile_image/'), {
         method: 'PUT',
         headers: {
           'accept': 'application/json',
-          'Authorization': `Bearer ${accessToken}`,
         },
         body: formData,
       });
@@ -420,11 +419,10 @@ export default function ProfileScreen() {
               formData.append('remove', 'true');
 
               // Make API call
-              const response = await fetch(buildApiUrl('/user/profile_image/'), {
+              const response = await fetchWithAuth(buildApiUrl('/user/profile_image/'), {
                 method: 'PUT',
                 headers: {
                   'accept': 'application/json',
-                  'Authorization': `Bearer ${accessToken}`,
                 },
                 body: formData,
               });

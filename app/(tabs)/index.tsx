@@ -1,4 +1,4 @@
-import { buildApiUrl, buildStorageUrl, convertGsUrlToHttps } from '@/constants/api';
+import { buildApiUrl, buildStorageUrl, convertGsUrlToHttps, fetchWithAuth } from '@/constants/api';
 import { useUpload } from '@/contexts/UploadContext';
 import { Feather, FontAwesome, Ionicons, MaterialIcons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -111,11 +111,10 @@ export default function HomeScreen() {
       }
 
       const url = `${buildApiUrl('api/activites/posts/')}?limit=10&offset=0`;
-      const response = await fetch(url, {
+      const response = await fetchWithAuth(url, {
         method: 'GET',
         headers: {
           'accept': 'application/json',
-          'Authorization': `Bearer ${token}`,
         },
       });
 
@@ -144,11 +143,8 @@ export default function HomeScreen() {
         });
 
         setVideoData(mappedVideos);
-      } else {
-        console.error('Error fetching posts:', data);
       }
     } catch (error) {
-      console.error('Error fetching posts:', error);
     } finally {
       setIsLoadingVideos(false);
     }
@@ -328,11 +324,13 @@ export default function HomeScreen() {
     if (!videoSourceMapRef.current[item.id]) {
       if (isHlsStream) {
         // For HLS streams, always use the original converted URL
-        videoSourceMapRef.current[item.id] = convertGsUrlToHttps(item.videoUrl);
+        const finalUrl = convertGsUrlToHttps(item.videoUrl);
+        videoSourceMapRef.current[item.id] = finalUrl;
       } else {
         // For regular videos, use cached if available, otherwise use original
         const rawSource = preloadedVideos[item.id] || cachedVideos[item.id] || item.videoUrl;
-        videoSourceMapRef.current[item.id] = convertGsUrlToHttps(rawSource);
+        const finalUrl = convertGsUrlToHttps(rawSource);
+        videoSourceMapRef.current[item.id] = finalUrl;
       }
     }
     
@@ -358,27 +356,19 @@ export default function HomeScreen() {
 
       const checkDimensions = () => {
         try {
-          console.log('🔍 Checking video dimensions for player:', player);
-          console.log('🔍 Player status:', player.status);
-          console.log('🔍 Player object keys:', Object.keys(player));
-          
           // Try multiple ways to get video dimensions
           // Method 1: Check player's naturalSize property
           const naturalSize = (player as any).naturalSize;
-          console.log('🔍 naturalSize:', naturalSize);
           if (naturalSize && naturalSize.width && naturalSize.height) {
             const aspectRatio = naturalSize.width / naturalSize.height;
-            console.log('📐 Got aspect ratio from naturalSize:', aspectRatio, naturalSize);
             setVideoAspectRatio(aspectRatio);
             return;
           }
 
           // Method 2: Check player's currentItem property
           const currentItem = (player as any).currentItem;
-          console.log('🔍 currentItem:', currentItem);
           if (currentItem && currentItem.naturalSize) {
             const aspectRatio = currentItem.naturalSize.width / currentItem.naturalSize.height;
-            console.log('📐 Got aspect ratio from currentItem:', aspectRatio);
             setVideoAspectRatio(aspectRatio);
             return;
           }
@@ -387,30 +377,24 @@ export default function HomeScreen() {
           const playerAny = player as any;
           if (playerAny.width && playerAny.height) {
             const aspectRatio = playerAny.width / playerAny.height;
-            console.log('📐 Got aspect ratio from player.width/height:', aspectRatio);
             setVideoAspectRatio(aspectRatio);
             return;
           }
 
           // Method 4: Try accessing through player's internal properties
           const playerInternal = playerAny._nativeRef || playerAny.nativeRef || playerAny._player;
-          console.log('🔍 playerInternal:', playerInternal);
           if (playerInternal) {
             const size = playerInternal.naturalSize || playerInternal.videoSize || playerInternal.size;
             if (size && size.width && size.height) {
               const aspectRatio = size.width / size.height;
-              console.log('📐 Got aspect ratio from internal ref:', aspectRatio);
               setVideoAspectRatio(aspectRatio);
               return;
             }
           }
 
-          console.log('⚠️ Could not determine video dimensions, defaulting to 9:16');
-          console.log('⚠️ Full player object:', JSON.stringify(player, null, 2));
           // Default to portrait (9:16) if we can't determine
           setVideoAspectRatio(9 / 16);
         } catch (error) {
-          console.error('❌ Error getting video dimensions:', error);
           // Default to portrait on error
           setVideoAspectRatio(9 / 16);
         }
@@ -424,7 +408,6 @@ export default function HomeScreen() {
 
       // Listen to status changes
       const subscription = player.addListener('statusChange', (status: any) => {
-        console.log('📊 Player status changed:', status);
         if (status.status === 'readyToPlay') {
           // Add a delay to ensure dimensions are available
           setTimeout(checkDimensions, 1000);
@@ -454,7 +437,7 @@ export default function HomeScreen() {
           setIsPlaying(true);
           hasInitiatedPlayRef.current = true;
         } catch (error) {
-          console.error('Error auto-playing video when ready:', error);
+          // Error auto-playing video
         }
       }
     }, [isHlsStream, player.status, index, currentVideoIndex, isFocused, isPlaying, player]);
@@ -502,7 +485,6 @@ export default function HomeScreen() {
               hasInitiatedPlayRef.current = true;
             }
           } catch (error) {
-            console.error('Error auto-playing video:', error);
             // If play fails, try again after a short delay
             playTimeoutRef.current = setTimeout(() => {
               try {
@@ -512,7 +494,7 @@ export default function HomeScreen() {
                   hasInitiatedPlayRef.current = true;
                 }
               } catch (retryError) {
-                console.error('Error retrying auto-play:', retryError);
+                // Error retrying auto-play
               }
             }, 200) as any;
           }
@@ -637,36 +619,8 @@ export default function HomeScreen() {
       }
     };
 
-    // Calculate video container dimensions based on aspect ratio
+    // Video wrapper - full screen
     const containerHeight = height - navBarHeight;
-    let videoWrapperStyle: any = { ...styles.videoWrapper };
-    
-    if (videoAspectRatio) {
-      console.log('📐 Using aspect ratio:', videoAspectRatio, 'for video:', item.id);
-      if (videoAspectRatio < 1) {
-        // Portrait video (9:16 or similar) - full height, centered width
-        const videoWidth = containerHeight * videoAspectRatio;
-        console.log('📐 Portrait video - width:', videoWidth, 'height:', containerHeight);
-        videoWrapperStyle = {
-          ...styles.videoWrapper,
-          width: videoWidth,
-          height: containerHeight,
-          alignSelf: 'center' as const,
-        };
-      } else {
-        // Landscape video (16:9 or similar) - full width, centered height
-        const videoHeight = width / videoAspectRatio;
-        console.log('📐 Landscape video - width:', width, 'height:', videoHeight);
-        videoWrapperStyle = {
-          ...styles.videoWrapper,
-          width: width,
-          height: videoHeight,
-          alignSelf: 'center' as const,
-        };
-      }
-    } else {
-      console.log('⚠️ No aspect ratio available, using default wrapper style');
-    }
 
     return (
       <View 
@@ -680,11 +634,11 @@ export default function HomeScreen() {
           delayLongPress={800}
         >
           <View style={StyleSheet.absoluteFill}>
-        <View style={videoWrapperStyle} pointerEvents="box-none">
+        <View style={styles.videoWrapper} pointerEvents="box-none">
           <VideoView
             player={player}
             style={styles.video}
-            contentFit="contain"
+            contentFit="cover"
             nativeControls={false}
             allowsFullscreen={false}
             allowsPictureInPicture={false}
@@ -737,35 +691,35 @@ export default function HomeScreen() {
 
             <View style={styles.actionButtons}>
               <Pressable style={styles.actionButton}>
-                <Ionicons name="checkmark-circle" size={Platform.OS === 'android' ? 28 : 32} color="#fff" />
+                <Ionicons name="checkmark-circle" size={Platform.OS === 'android' ? 24 : 32} color="#fff" />
                 <Text style={styles.actionCount}>Vote</Text>
               </Pressable>
 
               <Pressable style={styles.actionButton} onPress={handleLike}>
                 <Ionicons 
                   name={isLiked ? "heart" : "heart-outline"} 
-                  size={Platform.OS === 'android' ? 28 : 32} 
+                  size={Platform.OS === 'android' ? 24 : 32} 
                   color={isLiked ? "#ff0000" : "#fff"} 
                 />
                 <Text style={styles.actionCount}>{item.likes}</Text>
               </Pressable>
 
               <Pressable style={styles.actionButton} onPress={handleComment}>
-                <Ionicons name="chatbubble" size={Platform.OS === 'android' ? 24 : 28} color="#fff" />
+                <Ionicons name="chatbubble" size={Platform.OS === 'android' ? 20 : 28} color="#fff" />
                 <Text style={styles.actionCount}>{item.comments}</Text>
               </Pressable>
 
               <Pressable style={styles.actionButton} onPress={handleBookmark}>
                 <FontAwesome 
                   name="bookmark" 
-                  size={Platform.OS === 'android' ? 24 : 28} 
+                  size={Platform.OS === 'android' ? 20 : 28} 
                   color={isBookmarked ? "#FFD700" : "#fff"} 
                 />
                 <Text style={styles.actionCount}>{item.saves}</Text>
               </Pressable>
 
               <Pressable style={styles.actionButton}>
-                <Feather name="share" size={Platform.OS === 'android' ? 24 : 28} color="#fff" />
+                <Feather name="share" size={Platform.OS === 'android' ? 20 : 28} color="#fff" />
                 <Text style={styles.actionCount}>Share</Text>
               </Pressable>
 
@@ -808,7 +762,7 @@ export default function HomeScreen() {
                 )}
               </View>
               <View style={styles.musicInfo}>
-                <MaterialIcons name="music-note" size={14} color="#fff" />
+                <MaterialIcons name="music-note" size={Platform.OS === 'android' ? 12 : 14} color="#fff" />
                 <Text style={styles.musicText}>{item.music}</Text>
               </View>
             </View>
@@ -1112,6 +1066,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#000',
   },
   videoWrapper: {
+    width: '100%',
+    height: '100%',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -1289,7 +1245,7 @@ const styles = StyleSheet.create({
   },
   actionCount: {
     color: '#fff',
-    fontSize: 12,
+    fontSize: Platform.OS === 'android' ? 10 : 12,
     marginTop: 4,
     fontWeight: '600',
   },
@@ -1314,18 +1270,19 @@ const styles = StyleSheet.create({
     left: 12,
     right: 80,
     zIndex: 10,
+    paddingBottom: Platform.OS === 'android' ? 20 : 0,
   },
   userInfo: {
     marginBottom: 0,
   },
   username: {
     color: '#fff',
-    fontSize: 16,
+    fontSize: Platform.OS === 'android' ? 14 : 16,
     fontWeight: 'bold',
-    marginBottom: 6,
+    marginBottom: Platform.OS === 'android' ? 4 : 6,
   },
   captionContainer: {
-    marginBottom: 6,
+    marginBottom: Platform.OS === 'android' ? 4 : 6,
   },
   captionRow: {
     flexDirection: 'row',
@@ -1334,13 +1291,13 @@ const styles = StyleSheet.create({
   },
   caption: {
     color: '#fff',
-    fontSize: 14,
-    lineHeight: 18,
+    fontSize: Platform.OS === 'android' ? 12 : 14,
+    lineHeight: Platform.OS === 'android' ? 16 : 18,
     flexShrink: 1,
   },
   seeMoreText: {
     color: '#fff',
-    fontSize: 14,
+    fontSize: Platform.OS === 'android' ? 12 : 14,
     fontWeight: '600',
     opacity: 0.8,
   },
@@ -1351,7 +1308,7 @@ const styles = StyleSheet.create({
   },
   musicText: {
     color: '#fff',
-    fontSize: 13,
+    fontSize: Platform.OS === 'android' ? 11 : 13,
     marginLeft: 4,
     fontWeight: '500',
   },

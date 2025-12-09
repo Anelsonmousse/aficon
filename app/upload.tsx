@@ -19,7 +19,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { buildApiUrl } from '../constants/api';
+import { buildApiUrl, fetchWithAuth } from '../constants/api';
 
 const { width, height } = Dimensions.get('window');
 const VIDEO_PREVIEW_SIZE = 120;
@@ -192,10 +192,9 @@ export default function UploadScreen() {
         videoUri: videoUri.substring(0, 50) + '...',
       });
 
-      const response = await fetch(url, {
+      const response = await fetchWithAuth(url, {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${token}`,
           'Content-Type': 'multipart/form-data',
         },
         body: formData,

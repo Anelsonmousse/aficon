@@ -1,3 +1,5 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
 /**
  * API Configuration
  * Base URL for all API endpoints
@@ -76,6 +78,7 @@ export const API_ENDPOINTS = {
   RESEND_OTP: '/resend-otp',
   FORGOT_PASSWORD: '/forgot-password',
   RESET_PASSWORD: '/user/password/reset/',
+  REFRESH_TOKEN: '/user/refresh_token/',
   
   // User endpoints
   PROFILE: '/profile',
@@ -84,4 +87,120 @@ export const API_ENDPOINTS = {
   
   // Add more endpoints as needed
 } as const;
+
+/**
+ * Token refresh response interface
+ */
+interface TokenRefreshResponse {
+  access_token: string;
+  refresh_token: string | null;
+  token_type: string;
+  access_token_expiry: string;
+  refresh_token_expiry: string;
+}
+
+/**
+ * Refresh the access token using the refresh token
+ * @returns New access token or null if refresh fails
+ */
+export const refreshAccessToken = async (): Promise<string | null> => {
+  try {
+    const refreshToken = await AsyncStorage.getItem('refreshToken');
+    
+    if (!refreshToken) {
+      return null;
+    }
+
+    const response = await fetch(buildApiUrl('api/user/refresh_token/'), {
+      method: 'GET',
+      headers: {
+        'accept': 'application/json',
+        'Authorization': `Bearer ${refreshToken}`,
+      },
+    });
+
+    if (!response.ok) {
+      return null;
+    }
+
+    const data: TokenRefreshResponse = await response.json();
+    
+    if (data.access_token) {
+      // Update access token in AsyncStorage
+      await AsyncStorage.setItem('accessToken', data.access_token);
+      
+      // Update refresh token if a new one is provided
+      if (data.refresh_token) {
+        await AsyncStorage.setItem('refreshToken', data.refresh_token);
+      }
+      
+      // Update token expiry if provided
+      if (data.access_token_expiry) {
+        await AsyncStorage.setItem('accessTokenExpiry', data.access_token_expiry);
+      }
+      if (data.refresh_token_expiry) {
+        await AsyncStorage.setItem('refreshTokenExpiry', data.refresh_token_expiry);
+      }
+      
+      return data.access_token;
+    }
+    
+    return null;
+  } catch (error) {
+    return null;
+  }
+};
+
+/**
+ * Enhanced fetch wrapper that automatically handles token refresh on 401 errors
+ * @param url - The URL to fetch
+ * @param options - Fetch options (same as standard fetch)
+ * @param retryCount - Internal counter to prevent infinite retry loops
+ * @returns Promise<Response>
+ */
+export const fetchWithAuth = async (
+  url: string,
+  options: RequestInit = {},
+  retryCount: number = 0
+): Promise<Response> => {
+  const maxRetries = 1; // Only retry once after token refresh
+  
+  // Get current access token
+  const accessToken = await AsyncStorage.getItem('accessToken');
+  
+  // Add authorization header if token exists
+  const headers = new Headers(options.headers);
+  if (accessToken && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${accessToken}`);
+  }
+  
+  // Merge headers with existing options
+  const fetchOptions: RequestInit = {
+    ...options,
+    headers,
+  };
+  
+  // Make the request
+  let response = await fetch(url, fetchOptions);
+  
+  // If we get a 401 (Unauthorized), try to refresh the token
+  if (response.status === 401 && retryCount < maxRetries) {
+    const newAccessToken = await refreshAccessToken();
+    
+    if (newAccessToken) {
+      // Retry the original request with the new token
+      headers.set('Authorization', `Bearer ${newAccessToken}`);
+      const retryOptions: RequestInit = {
+        ...options,
+        headers,
+      };
+      response = await fetch(url, retryOptions);
+    } else {
+      // Token refresh failed, return the original 401 response
+      return response;
+    }
+  }
+  
+  return response;
+};
 
