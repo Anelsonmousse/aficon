@@ -183,7 +183,7 @@ export default function HomeScreen() {
   
   // Calculate nav bar height once at parent level for consistency
   // Include system navigation bar for both iOS and Android
-  const navBarHeight = Platform.OS === 'ios' ? 40 + insets.bottom : 30 + insets.bottom;
+  const navBarHeight = Platform.OS === 'ios' ? 40 + insets.bottom : 20 + insets.bottom;
 
   useEffect(() => {
     if (currentVideoIndex < videoData.length - 1) {
@@ -1173,7 +1173,7 @@ const styles = StyleSheet.create({
   },
   topNav: {
     position: 'absolute',
-    top: Platform.OS === 'ios' ? 40 : 60,
+    top: Platform.OS === 'ios' ? 40 : 15,
     left: 0,
     right: 0,
     flexDirection: 'row',
@@ -1257,6 +1257,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginTop: 10,
+    top: Platform.OS === 'android' ? -20 : 0
   },
   musicDisc: {
     width: 20,
