@@ -1,12 +1,13 @@
-import { buildApiUrl, buildStorageUrl, convertGsUrlToHttps, fetchWithAuth } from '@/constants/api';
+import { buildApiUrl, buildStorageUrl, convertGsUrlToHttps, fetchWithAuth, setOnUnauthorizedCallback } from '@/constants/api';
+import { useRefresh } from '@/contexts/RefreshContext';
 import { useUpload } from '@/contexts/UploadContext';
 import { Feather, FontAwesome, Ionicons, MaterialIcons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useIsFocused } from '@react-navigation/native';
 import * as FileSystem from 'expo-file-system/legacy';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { VideoView, useVideoPlayer } from 'expo-video';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Dimensions, FlatList, GestureResponderEvent, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableWithoutFeedback, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import SignUp from '../auth/sign_up';
@@ -42,6 +43,9 @@ interface Post {
   likes: number;
   saves: number;
   votes: number;
+  liked: boolean;
+  saved: boolean;
+  voted: boolean;
   media_type: string;
   source_media: string;
   hls_media: string | null;
@@ -59,7 +63,9 @@ interface PostsResponse {
 interface VideoItem {
   id: string;
   userId: string;
-  videoUrl: string;
+  videoUrl: string; // Current playing URL (can be HLS or cached MP4)
+  hlsUrl?: string; // HLS URL for immediate playback
+  mp4Url?: string; // MP4 URL for caching
   username: string;
   caption: string;
   likes: string;
@@ -68,6 +74,35 @@ interface VideoItem {
   votes: string;
   music: string;
   profilePicture?: string;
+  liked: boolean;
+  saved: boolean;
+  voted: boolean;
+}
+
+interface CommentUserInfo {
+  user_name: string;
+  first_name: string | null;
+  last_name: string | null;
+  profile_picture: string | null;
+}
+
+interface Comment {
+  id: number;
+  content: string;
+  post_id: number;
+  parent_id: number | null;
+  likes: number;
+  liked: boolean;
+  replies: number;
+  user_id: number;
+  user_info: CommentUserInfo;
+  created_at: string;
+  updated_at: string;
+}
+
+interface CommentsResponse {
+  data: Comment[];
+  total_count: number;
 }
 
 // Helper function to format numbers
@@ -80,12 +115,24 @@ const formatNumber = (num: number): string => {
   return num.toString();
 };
 
+// Helper function to parse formatted numbers back to integers
+const parseFormattedNumber = (formatted: string): number => {
+  if (formatted.includes('M')) {
+    return Math.floor(parseFloat(formatted.replace('M', '')) * 1000000);
+  } else if (formatted.includes('K')) {
+    return Math.floor(parseFloat(formatted.replace('K', '')) * 1000);
+  }
+  return parseInt(formatted) || 0;
+};
+
 export default function HomeScreen() {
   const [currentVideoIndex, setCurrentVideoIndex] = useState(0);
-  const flatListRef = useRef(null);
-  const isFocused = useIsFocused();
+  const flatListRef = useRef<FlatList>(null);
   const insets = useSafeAreaInsets();
+  const isFocused = useIsFocused(); // Track if screen is focused
   const { uploadStatus } = useUpload();
+  const allPlayersRef = useRef<Map<number, any>>(new Map()); // Track all video players
+  const { isRefreshing, setIsRefreshing } = useRefresh();
   const [downloadProgress, setDownloadProgress] = useState<DownloadProgress>({});
   const [cachedVideos, setCachedVideos] = useState<CachedVideos>({});
   const [preloadedVideos, setPreloadedVideos] = useState<CachedVideos>({});
@@ -93,25 +140,136 @@ export default function HomeScreen() {
   const [videoData, setVideoData] = useState<VideoItem[]>([]);
   const [isLoadingVideos, setIsLoadingVideos] = useState(true);
 
- const [showSignUpModal, setShowSignUpModal] = useState(false);
+  const [showSignUpModal, setShowSignUpModal] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [commentToDelete, setCommentToDelete] = useState<number | null>(null);
+  const deleteCommentHandlerRef = useRef<((commentId: number) => Promise<void>) | null>(null);
 
-  // Fetch posts from API
+  // Handle unauthorized (401) refresh token - switch to open endpoint quietly
   useEffect(() => {
-    fetchPosts();
+    setOnUnauthorizedCallback(() => {
+      // Clear user details and switch to open endpoint without showing loader
+      console.log('User unauthorized, switching to open endpoint');
+      // Reset to open endpoint (already using it, but refresh the data)
+      setPostsOffset(0);
+      setHasMorePosts(true);
+      // Fetch posts quietly without showing loader
+      const fetchPostsQuietly = async (offset: number = 0) => {
+        try {
+          const url = `${buildApiUrl('api/activites/posts/open/')}?limit=4&offset=${offset}`;
+          const response = await fetch(url, {
+            method: 'GET',
+            headers: {
+              'accept': 'application/json',
+            },
+          });
+
+          const data: PostsResponse = await response.json();
+
+          if (response.ok && data.data) {
+            // Map API posts to video items
+            const mappedVideos: VideoItem[] = data.data.map((post) => {
+              // TikTok-style: Use hls_media for immediate playback, source_media for caching
+              const hlsUrl = post.hls_media ? buildStorageUrl(post.hls_media) : null;
+              const mp4Url = post.source_media ? buildStorageUrl(post.source_media) : null;
+              // Start with HLS for immediate playback (TikTok style)
+              const videoUrl = hlsUrl || mp4Url || '';
+              
+              return {
+                id: post.id.toString(),
+                userId: post.user_id.toString(),
+                videoUrl: videoUrl, // Start with HLS
+                hlsUrl: hlsUrl || undefined, // hls_media
+                mp4Url: mp4Url || undefined, // source_media
+                username: `@${post.user_info.user_name}`,
+                caption: post.description || '',
+                likes: formatNumber(post.likes),
+                comments: formatNumber(post.comments),
+                saves: formatNumber(post.saves),
+                votes: formatNumber(post.votes),
+                music: 'Original Sound',
+                profilePicture: post.user_info.profile_picture ? buildStorageUrl(post.user_info.profile_picture) : undefined,
+                liked: false,
+                saved: false,
+                voted: false,
+              };
+            });
+
+            setVideoData(mappedVideos);
+            setPostsOffset(offset + mappedVideos.length);
+            setHasMorePosts(mappedVideos.length === 4);
+          }
+        } catch (error) {
+          // Silently handle errors
+          console.error('Error fetching posts quietly:', error);
+        }
+      };
+      
+      fetchPostsQuietly(0).catch(() => {
+        // Silently handle errors
+      });
+    });
+
+    // Cleanup on unmount
+    return () => {
+      setOnUnauthorizedCallback(null);
+    };
   }, []);
 
-  const fetchPosts = async () => {
+  // Fetch posts from API on initial load
+  useEffect(() => {
+    fetchPosts(0, false);
+  }, []);
+
+  // Pause all videos when screen loses focus, resume when it gains focus
+  useFocusEffect(
+    useCallback(() => {
+      // Screen is focused - videos will auto-play based on currentVideoIndex
+      return () => {
+        // Screen lost focus - pause all videos and mute them
+        allPlayersRef.current.forEach((player) => {
+          try {
+            if (player) {
+              player.pause();
+              player.muted = true; // Mute to stop audio immediately
+            }
+          } catch (error) {
+            // Error pausing video
+          }
+        });
+      };
+    }, [])
+  );
+
+  // Handle refresh when triggered from tab button click (only when already on home page)
+  useEffect(() => {
+    if (isRefreshing) {
+      console.log('isRefreshing is true - starting refresh');
+      // Scroll to top immediately
+      setTimeout(() => {
+        flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
+      }, 100);
+      setCurrentVideoIndex(0);
+      
+      // Reset offset and fetch fresh posts
+      setPostsOffset(0);
+      setHasMorePosts(true);
+      fetchPosts(0, false).finally(() => {
+        console.log('Refresh complete');
+        setIsRefreshing(false);
+      });
+    }
+  }, [isRefreshing]);
+
+  const [postsOffset, setPostsOffset] = useState(0);
+  const [hasMorePosts, setHasMorePosts] = useState(true);
+
+  const fetchPosts = async (offset: number = 0, append: boolean = false) => {
     try {
       setIsLoadingVideos(true);
-      const token = await AsyncStorage.getItem('accessToken');
-      
-      if (!token) {
-        setIsLoadingVideos(false);
-        return;
-      }
 
-      const url = `${buildApiUrl('api/activites/posts/')}?limit=10&offset=0`;
-      const response = await fetchWithAuth(url, {
+      const url = `${buildApiUrl('api/activites/posts/open/')}?limit=4&offset=${offset}`;
+      const response = await fetch(url, {
         method: 'GET',
         headers: {
           'accept': 'application/json',
@@ -123,14 +281,18 @@ export default function HomeScreen() {
       if (response.ok && data.data) {
         // Map API posts to video items
         const mappedVideos: VideoItem[] = data.data.map((post) => {
-          // Use hls_media if available, otherwise use source_media
-          const mediaPath = post.hls_media || post.source_media;
-          const videoUrl = buildStorageUrl(mediaPath);
+          // TikTok-style: Use hls_media for immediate playback, source_media for caching
+          const hlsUrl = post.hls_media ? buildStorageUrl(post.hls_media) : null;
+          const mp4Url = post.source_media ? buildStorageUrl(post.source_media) : null;
+          // Start with HLS for immediate playback (TikTok style)
+          const videoUrl = hlsUrl || mp4Url || '';
           
           return {
             id: post.id.toString(),
             userId: post.user_id.toString(),
-            videoUrl: videoUrl,
+            videoUrl: videoUrl, // Start with HLS
+            hlsUrl: hlsUrl || undefined, // hls_media
+            mp4Url: mp4Url || undefined, // source_media
             username: `@${post.user_info.user_name}`,
             caption: post.description || '',
             likes: formatNumber(post.likes),
@@ -139,10 +301,21 @@ export default function HomeScreen() {
             votes: formatNumber(post.votes),
             music: 'Original Sound',
             profilePicture: post.user_info.profile_picture ? buildStorageUrl(post.user_info.profile_picture) : undefined,
+            liked: false,
+            saved: false,
+            voted: false,
           };
         });
 
-        setVideoData(mappedVideos);
+        if (append) {
+          setVideoData(prev => [...prev, ...mappedVideos]);
+        } else {
+          setVideoData(mappedVideos);
+        }
+
+        // Update offset and check if there are more posts
+        setPostsOffset(offset + mappedVideos.length);
+        setHasMorePosts(mappedVideos.length === 4);
       }
     } catch (error) {
     } finally {
@@ -185,43 +358,137 @@ export default function HomeScreen() {
   // Include system navigation bar for both iOS and Android
   const navBarHeight = Platform.OS === 'ios' ? 40 + insets.bottom : 20 + insets.bottom;
 
+  // Manage sliding window cache: 2 videos behind, current, 2 videos ahead
   useEffect(() => {
-    if (currentVideoIndex < videoData.length - 1) {
-      const nextVideo = videoData[currentVideoIndex + 1];
-      const isHlsStream = nextVideo.videoUrl.includes('.m3u8');
+    if (videoData.length === 0) return;
+
+    const CACHE_WINDOW_BEHIND = 2;
+    const CACHE_WINDOW_AHEAD = 2;
+    const currentIndex = currentVideoIndex;
+    
+    // Calculate the range of videos to keep cached
+    const minIndex = Math.max(0, currentIndex - CACHE_WINDOW_BEHIND);
+    const maxIndex = Math.min(videoData.length - 1, currentIndex + CACHE_WINDOW_AHEAD);
+    
+    // Get all video IDs that should be cached
+    const videosToCache = new Set<string>();
+    for (let i = minIndex; i <= maxIndex; i++) {
+      videosToCache.add(videoData[i].id);
+    }
+    
+    // Clean up videos outside the cache window
+    const cleanupCache = async () => {
+      const allCachedIds = new Set([
+        ...Object.keys(cachedVideos),
+        ...Object.keys(preloadedVideos)
+      ]);
       
-      // Don't preload HLS streams - they should be streamed directly
-      if (isHlsStream) {
-        return;
+      for (const videoId of allCachedIds) {
+        if (!videosToCache.has(videoId)) {
+          // Remove from state
+          setCachedVideos(prev => {
+            const newCache = { ...prev };
+            delete newCache[videoId];
+            return newCache;
+          });
+          setPreloadedVideos(prev => {
+            const newPreload = { ...prev };
+            delete newPreload[videoId];
+            return newPreload;
+          });
+          
+          // Delete file from cache
+          try {
+            const fileName = `${videoId}.mp4`;
+            const fileUri = `${FileSystem.cacheDirectory}${fileName}`;
+            const fileInfo = await FileSystem.getInfoAsync(fileUri);
+            if (fileInfo.exists) {
+              await FileSystem.deleteAsync(fileUri, { idempotent: true });
+            }
+            
+            // Also clean up HLS manifest cache if exists
+            const manifestUri = `${FileSystem.cacheDirectory}${videoId}.m3u8`;
+            const manifestInfo = await FileSystem.getInfoAsync(manifestUri);
+            if (manifestInfo.exists) {
+              await FileSystem.deleteAsync(manifestUri, { idempotent: true });
+            }
+            
+            // Clean up HLS segment files (files starting with hls_${videoId}_)
+            try {
+              const cacheDir = FileSystem.cacheDirectory;
+              if (cacheDir) {
+                const files = await FileSystem.readDirectoryAsync(cacheDir);
+                for (const file of files) {
+                  if (file.startsWith(`hls_${videoId}_`)) {
+                    await FileSystem.deleteAsync(`${cacheDir}${file}`, { idempotent: true });
+                  }
+                }
+              }
+            } catch (segmentError) {
+              // Ignore errors when cleaning segments
+              console.log(`Error cleaning HLS segments for ${videoId}:`, segmentError);
+            }
+          } catch (error) {
+            console.error(`Error cleaning up cache for video ${videoId}:`, error);
+          }
+        }
       }
+    };
+    
+    cleanupCache();
+    
+    // Preload videos in the cache window that aren't already cached
+    // TikTok-style: Cache MP4 for better quality and offline playback
+    for (let i = minIndex; i <= maxIndex; i++) {
+      const video = videoData[i];
+      if (!video) continue; // Skip if video is missing
       
-      const isAlreadyPreloading = preloadingRef.current.has(nextVideo.id);
-      const isAlreadyCached = cachedVideos[nextVideo.id] || preloadedVideos[nextVideo.id];
+      const isAlreadyPreloading = preloadingRef.current.has(video.id);
+      const isAlreadyCached = cachedVideos[video.id] || preloadedVideos[video.id];
       
-      if (!isAlreadyPreloading && !isAlreadyCached) {
-        preloadingRef.current.add(nextVideo.id);
-        preloadVideo(nextVideo);
+      // TikTok-style: Always cache MP4 if available (better quality, works offline)
+      // HLS is used for immediate playback, MP4 is cached in background
+      if (video.mp4Url && !isAlreadyPreloading && !isAlreadyCached) {
+        preloadingRef.current.add(video.id);
+        preloadVideo(video);
+      } else if (video.hlsUrl && !isAlreadyCached && !isAlreadyPreloading) {
+        // Also cache HLS manifest for faster HLS playback
+        preloadingRef.current.add(video.id);
+        preloadHlsManifest(video);
       }
     }
-  }, [currentVideoIndex]);
+  }, [currentVideoIndex, videoData, cachedVideos, preloadedVideos]);
 
   const preloadVideo = async (video: VideoItem) => {
     try {
+      // TikTok-style: Cache MP4 (not HLS) for better quality and offline playback
+      if (!video.mp4Url || !video.mp4Url.trim()) {
+        preloadingRef.current.delete(video.id);
+        return;
+      }
+
       const fileName = `${video.id}.mp4`;
       const fileUri = `${FileSystem.cacheDirectory}${fileName}`;
       
       const fileInfo = await FileSystem.getInfoAsync(fileUri);
       if (fileInfo.exists) {
         setPreloadedVideos(prev => ({ ...prev, [video.id]: fileUri }));
+        setCachedVideos(prev => ({ ...prev, [video.id]: fileUri }));
         preloadingRef.current.delete(video.id);
         return;
       }
 
       // Convert gs:// URLs to HTTPS for downloading
-      const videoUrl = convertGsUrlToHttps(video.videoUrl);
+      const mp4Url = convertGsUrlToHttps(video.mp4Url);
+      
+      // Validate URL before downloading
+      if (!mp4Url || !mp4Url.startsWith('http')) {
+        preloadingRef.current.delete(video.id);
+        return;
+      }
 
       const downloadResumable = FileSystem.createDownloadResumable(
-        videoUrl,
+        mp4Url,
         fileUri,
         {},
         (progress) => {
@@ -247,7 +514,137 @@ export default function HomeScreen() {
         });
       }
       preloadingRef.current.delete(video.id);
-    } catch (error) {
+    } catch (error: any) {
+      // Only log errors that aren't network/404 errors (expected when videos aren't loaded yet)
+      if (error?.message && !error.message.includes('404') && !error.message.includes('Network')) {
+        console.error(`Error preloading video ${video.id}:`, error);
+      }
+      preloadingRef.current.delete(video.id);
+    }
+  };
+
+  // Preload HLS manifest and initial segments
+  const preloadHlsManifest = async (video: VideoItem) => {
+    try {
+      // Validate video URL - use hlsUrl if available
+      const hlsVideoUrl = video.hlsUrl || video.videoUrl;
+      if (!hlsVideoUrl || !hlsVideoUrl.trim()) {
+        preloadingRef.current.delete(video.id);
+        return;
+      }
+
+      const manifestFileName = `${video.id}.m3u8`;
+      const manifestUri = `${FileSystem.cacheDirectory}${manifestFileName}`;
+      
+      // Check if manifest is already cached
+      const manifestInfo = await FileSystem.getInfoAsync(manifestUri);
+      if (manifestInfo.exists) {
+        // Mark as cached with LOCAL manifest path
+        setPreloadedVideos(prev => ({ ...prev, [video.id]: manifestUri }));
+        setCachedVideos(prev => ({ ...prev, [video.id]: manifestUri }));
+        preloadingRef.current.delete(video.id);
+        return;
+      }
+
+      // Convert gs:// URLs to HTTPS
+      const hlsUrl = convertGsUrlToHttps(hlsVideoUrl);
+      
+      // Validate URL before fetching
+      if (!hlsUrl || !hlsUrl.startsWith('http')) {
+        preloadingRef.current.delete(video.id);
+        return;
+      }
+      
+      // Download the manifest file
+      const manifestResponse = await fetch(hlsUrl);
+      if (!manifestResponse.ok) {
+        // Handle 404 gracefully - video might not be available yet
+        if (manifestResponse.status === 404) {
+          // Silently skip - video doesn't exist or isn't ready yet
+          preloadingRef.current.delete(video.id);
+          return;
+        }
+        throw new Error(`Failed to fetch HLS manifest: ${manifestResponse.status}`);
+      }
+      
+      const manifestContent = await manifestResponse.text();
+      
+      // Save manifest to cache
+      await FileSystem.writeAsStringAsync(manifestUri, manifestContent);
+      
+      // Parse manifest to find segment URLs
+      const segmentUrls: string[] = [];
+      const lines = manifestContent.split('\n');
+      const baseUrl = hlsUrl.substring(0, hlsUrl.lastIndexOf('/') + 1);
+      
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i].trim();
+        // Look for segment files (not starting with # and ending with .ts or .m4s)
+        if (line && !line.startsWith('#') && (line.endsWith('.ts') || line.endsWith('.m4s'))) {
+          // Resolve relative URLs
+          const segmentUrl = line.startsWith('http') ? line : `${baseUrl}${line}`;
+          segmentUrls.push(segmentUrl);
+        }
+      }
+      
+      // Prefetch first 15 segments (larger initial buffer) for smooth playback start
+      // This prevents the small pause at the beginning by having more content ready
+      const segmentsToPrefetch = segmentUrls;
+      
+      // Download segments in parallel for faster caching
+      const downloadPromises = segmentsToPrefetch.map(async (segmentUrl, index) => {
+        try {
+          const segmentFileName = segmentUrl.substring(segmentUrl.lastIndexOf('/') + 1);
+          const segmentUri = `${FileSystem.cacheDirectory}hls_${video.id}_${segmentFileName}`;
+          
+          // Check if segment already cached
+          const segmentInfo = await FileSystem.getInfoAsync(segmentUri);
+          if (!segmentInfo.exists) {
+            // Download segment - prioritize first few segments
+            await FileSystem.createDownloadResumable(segmentUrl, segmentUri).downloadAsync();
+            
+            // Update progress
+            const progress = (index + 1) / segmentsToPrefetch.length;
+            setDownloadProgress(prev => {
+              const prevPercent = prev[`hls_${video.id}`];
+              if (!prevPercent || Math.abs(prevPercent - progress) > 0.05) {
+                return { ...prev, [`hls_${video.id}`]: progress };
+              }
+              return prev;
+            });
+          }
+        } catch (error) {
+          // Continue with other segments even if one fails
+          // Don't log errors for background downloads to reduce noise
+        }
+      });
+      
+      // Wait for ALL segments to complete
+      await Promise.all(downloadPromises);
+      
+      // Clear progress indicator
+      setDownloadProgress(prev => {
+        const newProgress = { ...prev };
+        delete newProgress[`hls_${video.id}`];
+        return newProgress;
+      });
+      
+      // Mark as cached with LOCAL manifest path
+      setPreloadedVideos(prev => ({ ...prev, [video.id]: manifestUri }));
+      setCachedVideos(prev => ({ ...prev, [video.id]: manifestUri }));
+      preloadingRef.current.delete(video.id);
+    } catch (error: any) {
+      // Only log errors that aren't 404s (expected when videos aren't loaded yet)
+      if (error?.message && !error.message.includes('404')) {
+        console.error(`Error preloading HLS manifest for video ${video.id}:`, error);
+      }
+      // Clear progress on error
+      setDownloadProgress(prev => {
+        const newProgress = { ...prev };
+        delete newProgress[`hls_${video.id}`];
+        return newProgress;
+      });
+      // Still mark as attempted so we don't retry immediately
       preloadingRef.current.delete(video.id);
     }
   };
@@ -297,67 +694,108 @@ export default function HomeScreen() {
     const [position, setPosition] = useState(0);
     const [duration, setDuration] = useState(0);
     const [isCaptionExpanded, setIsCaptionExpanded] = useState(false);
-    const [isLiked, setIsLiked] = useState(false);
-    const [isBookmarked, setIsBookmarked] = useState(false);
+    const [isLiked, setIsLiked] = useState(item.liked || false);
+    const [likesCount, setLikesCount] = useState(item.likes);
+    const [isVoted, setIsVoted] = useState(item.voted || false);
+    const [votesCount, setVotesCount] = useState(item.votes);
+    const [isBookmarked, setIsBookmarked] = useState(item.saved || false);
+    const [savesCount, setSavesCount] = useState(item.saves);
     const [showCommentModal, setShowCommentModal] = useState(false);
     const [commentText, setCommentText] = useState('');
+    const [comments, setComments] = useState<Comment[]>([]);
+    const [isLoadingComments, setIsLoadingComments] = useState(false);
+    const [commentsOffset, setCommentsOffset] = useState(0);
+    const [hasMoreComments, setHasMoreComments] = useState(true);
+    const [isPostingComment, setIsPostingComment] = useState(false);
+    const [currentUserUsername, setCurrentUserUsername] = useState<string | null>(null);
+    const [currentUserProfilePicture, setCurrentUserProfilePicture] = useState<string | null>(null);
+    const [expandedReplies, setExpandedReplies] = useState<Set<number>>(new Set());
+    const [commentReplies, setCommentReplies] = useState<{ [key: number]: Comment[] }>({});
+    const [loadingReplies, setLoadingReplies] = useState<{ [key: number]: boolean }>({});
+    const commentsLimit = 10;
     const [videoAspectRatio, setVideoAspectRatio] = useState<number | null>(null);
     const hideSeekBarTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const playTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const playerRef = useRef<any>(null);
-    const lockedSourceRef = useRef<string | null>(null);
     const hasInitiatedPlayRef = useRef(false);
     const isManuallyPausedRef = useRef(false);
-    const lastActiveIndexRef = useRef<number | null>(null);
     const touchStartX = useRef<number | null>(null);
     const touchStartY = useRef<number | null>(null);
+    const lastVideoIdRef = useRef<string | null>(null);
     
-    // Lock the source once we've initialized - prevents restarts when cached version becomes available
-    // For HLS streams, always use the original URL directly (don't use cached versions)
-    const isHlsStream = item.videoUrl.includes('.m3u8');
+    // SIMPLIFIED: Always use HLS for streaming with automatic offline fallback
+    // Native video players handle HLS caching automatically
+    const hlsUrl = item.hlsUrl ? convertGsUrlToHttps(item.hlsUrl) : null;
+    const mp4Url = item.mp4Url ? convertGsUrlToHttps(item.mp4Url) : null;
+    const isHlsStream = !!hlsUrl;
     
-    // Calculate video source once and lock it - prevents player from restarting
-    // Use a ref to store the source per video item, so it never changes once set
-    const videoSourceMapRef = useRef<Record<string, string>>({});
+    // Single source that NEVER changes - this is critical
+    const videoSource = useRef<string | null>(null);
     
-    // Get or create the locked source for this video item
-    if (!videoSourceMapRef.current[item.id]) {
-      if (isHlsStream) {
-        // For HLS streams, always use the original converted URL
-        const finalUrl = convertGsUrlToHttps(item.videoUrl);
-        videoSourceMapRef.current[item.id] = finalUrl;
+    // Initialize source ONCE on mount - check cache first
+    if (!videoSource.current && lastVideoIdRef.current !== item.id) {
+      // Check if HLS manifest is cached
+      const cached = preloadedVideos[item.id] || cachedVideos[item.id];
+      if (cached && cached.includes('.m3u8')) {
+        // Use cached HLS manifest for offline playback
+        videoSource.current = cached;
       } else {
-        // For regular videos, use cached if available, otherwise use original
-        const rawSource = preloadedVideos[item.id] || cachedVideos[item.id] || item.videoUrl;
-        const finalUrl = convertGsUrlToHttps(rawSource);
-        videoSourceMapRef.current[item.id] = finalUrl;
+        // Priority: HLS for streaming > MP4 as fallback
+        videoSource.current = hlsUrl || mp4Url || null;
       }
+      lastVideoIdRef.current = item.id;
     }
     
-    const videoSource = videoSourceMapRef.current[item.id];
-
-    // Memoize the player config callback to prevent player recreation
-    // Use useMemo to ensure the callback is stable
+    // Reset everything when video changes
+    useEffect(() => {
+      if (lastVideoIdRef.current !== item.id) {
+        // Check if HLS manifest is cached
+        const cached = preloadedVideos[item.id] || cachedVideos[item.id];
+        if (cached && cached.includes('.m3u8')) {
+          videoSource.current = cached;
+        } else {
+          videoSource.current = hlsUrl || mp4Url || null;
+        }
+        
+        lastVideoIdRef.current = item.id;
+        hasInitiatedPlayRef.current = false;
+        isManuallyPausedRef.current = false;
+        setIsPlaying(false);
+      }
+    }, [item.id, preloadedVideos, cachedVideos]);
+    
+    // Memoize the player config callback
     const playerConfigCallback = useMemo(() => {
       return (player: any) => {
         player.loop = true;
-        // For HLS streams, ensure proper configuration
-        if (isHlsStream) {
-          player.muted = false; // HLS streams may need audio
-        }
+        player.muted = false;
       };
-    }, [isHlsStream]);
+    }, []);
     
-    const player = useVideoPlayer(videoSource, playerConfigCallback);
+    // Create player with stable source that NEVER changes
+    // This is the key - once created, the source is locked forever for this video
+    const player = useVideoPlayer(videoSource.current || '', playerConfigCallback);
     
-    // Get video dimensions to calculate aspect ratio
+    // Update player ref
     useEffect(() => {
-      if (!player) return;
+      playerRef.current = player;
+    }, [player]);
+
+    // Register player in global map
+    useEffect(() => {
+      if (player) {
+        allPlayersRef.current.set(index, player);
+        return () => {
+          allPlayersRef.current.delete(index);
+        };
+      }
+    }, [player, index]);
+    
+    // Get video dimensions
+    useEffect(() => {
+      if (!player || !videoSource.current) return;
 
       const checkDimensions = () => {
         try {
-          // Try multiple ways to get video dimensions
-          // Method 1: Check player's naturalSize property
           const naturalSize = (player as any).naturalSize;
           if (naturalSize && naturalSize.width && naturalSize.height) {
             const aspectRatio = naturalSize.width / naturalSize.height;
@@ -365,7 +803,6 @@ export default function HomeScreen() {
             return;
           }
 
-          // Method 2: Check player's currentItem property
           const currentItem = (player as any).currentItem;
           if (currentItem && currentItem.naturalSize) {
             const aspectRatio = currentItem.naturalSize.width / currentItem.naturalSize.height;
@@ -373,7 +810,6 @@ export default function HomeScreen() {
             return;
           }
 
-          // Method 3: Check all properties on player
           const playerAny = player as any;
           if (playerAny.width && playerAny.height) {
             const aspectRatio = playerAny.width / playerAny.height;
@@ -381,7 +817,6 @@ export default function HomeScreen() {
             return;
           }
 
-          // Method 4: Try accessing through player's internal properties
           const playerInternal = playerAny._nativeRef || playerAny.nativeRef || playerAny._player;
           if (playerInternal) {
             const size = playerInternal.naturalSize || playerInternal.videoSize || playerInternal.size;
@@ -392,24 +827,18 @@ export default function HomeScreen() {
             }
           }
 
-          // Default to portrait (9:16) if we can't determine
           setVideoAspectRatio(9 / 16);
         } catch (error) {
-          // Default to portrait on error
           setVideoAspectRatio(9 / 16);
         }
       };
 
-      // Check immediately if player is ready
       if (player.status === 'readyToPlay') {
-        // Add a delay to ensure dimensions are available
         setTimeout(checkDimensions, 1000);
       }
 
-      // Listen to status changes
       const subscription = player.addListener('statusChange', (status: any) => {
         if (status.status === 'readyToPlay') {
-          // Add a delay to ensure dimensions are available
           setTimeout(checkDimensions, 1000);
         }
       });
@@ -419,110 +848,36 @@ export default function HomeScreen() {
       };
     }, [player]);
     
-    // Track player instance changes
-    const previousPlayerRef = useRef<any>(null);
+    // Simple play/pause handler - no complex logic
     useEffect(() => {
-      if (previousPlayerRef.current !== player) {
-        previousPlayerRef.current = player;
-        setVideoAspectRatio(null); // Reset aspect ratio when player changes
-      }
-    }, [player, item.id]);
-    
-    // Monitor player status changes and auto-play when ready
-    useEffect(() => {
-      const shouldPlay = index === currentVideoIndex && isFocused;
-      if (shouldPlay && player.status === 'readyToPlay' && !isPlaying && !isManuallyPausedRef.current && !hasInitiatedPlayRef.current) {
+      if (!player || !videoSource.current) return;
+      
+      const isActive = index === currentVideoIndex && isFocused;
+      const shouldPlay = isActive && !isManuallyPausedRef.current && !isPlaying;
+      const shouldPause = !isActive && isPlaying;
+
+      if (shouldPlay && !hasInitiatedPlayRef.current) {
+        hasInitiatedPlayRef.current = true;
         try {
+          player.muted = false;
           player.play();
           setIsPlaying(true);
-          hasInitiatedPlayRef.current = true;
         } catch (error) {
-          // Error auto-playing video
+          hasInitiatedPlayRef.current = false;
         }
       }
-    }, [isHlsStream, player.status, index, currentVideoIndex, isFocused, isPlaying, player]);
-    
 
-    // Update player ref when player changes
-    useEffect(() => {
-      const previousPlayer = playerRef.current;
-      playerRef.current = player;
-      
-      // Only reset playing state if this is a genuinely new player instance
-      // (not just a re-render with the same player)
-      if (player && previousPlayer !== player) {
-        setIsPlaying(false);
-        hasInitiatedPlayRef.current = false;
-      }
-    }, [player, item.id]);
-
-    useEffect(() => {
-      const shouldPlay = index === currentVideoIndex && isFocused;
-      const currentPlayer = playerRef.current;
-      
-      // Reset manual pause flag only when switching to a different video
-      if (shouldPlay && lastActiveIndexRef.current !== index) {
-        isManuallyPausedRef.current = false;
-        hasInitiatedPlayRef.current = false;
-        lastActiveIndexRef.current = index;
-        setIsPlaying(false); // Reset playing state when switching videos
-      }
-      
-      // Clear any pending play timeout
-      if (playTimeoutRef.current) {
-        clearTimeout(playTimeoutRef.current);
-        playTimeoutRef.current = null;
-      }
-      
-      // Only auto-play if video should play, is not playing, hasn't been manually paused, and hasn't initiated play yet
-      if (shouldPlay && !isPlaying && !isManuallyPausedRef.current && !hasInitiatedPlayRef.current) {
-        const tryPlay = () => {
-          try {
-            if (currentPlayer) {
-              // Try to play immediately if player exists
-              currentPlayer.play();
-              setIsPlaying(true);
-              hasInitiatedPlayRef.current = true;
-            }
-          } catch (error) {
-            // If play fails, try again after a short delay
-            playTimeoutRef.current = setTimeout(() => {
-              try {
-                if (currentPlayer) {
-                  currentPlayer.play();
-                  setIsPlaying(true);
-                  hasInitiatedPlayRef.current = true;
-                }
-              } catch (retryError) {
-                // Error retrying auto-play
-              }
-            }, 200) as any;
-          }
-        };
-
-        // Try to play immediately
-        tryPlay();
-      } else if (!shouldPlay && isPlaying) {
-        // Video is no longer visible, pause it
+      if (shouldPause) {
         try {
-          if (currentPlayer) {
-            currentPlayer.pause();
-            setIsPlaying(false);
-            hasInitiatedPlayRef.current = false;
-            isManuallyPausedRef.current = false;
-          }
+          player.pause();
+          player.muted = true;
+          setIsPlaying(false);
+          hasInitiatedPlayRef.current = false;
         } catch (error) {
-          // Pause error
+          // Ignore
         }
       }
-
-      return () => {
-        if (playTimeoutRef.current) {
-          clearTimeout(playTimeoutRef.current);
-          playTimeoutRef.current = null;
-        }
-      };
-    }, [index, currentVideoIndex, isFocused, isPlaying, player]);
+    }, [player, index, currentVideoIndex, isFocused, isPlaying]);
 
     const togglePlayPause = () => {
       try {
@@ -530,13 +885,18 @@ export default function HomeScreen() {
         if (!currentPlayer) return;
         
         if (isPlaying) {
-          // User manually paused
           currentPlayer.pause();
+          currentPlayer.muted = true;
+          setTimeout(() => {
+            if (currentPlayer && !currentPlayer.playing) {
+              currentPlayer.muted = false;
+            }
+          }, 200);
           setIsPlaying(false);
           isManuallyPausedRef.current = true;
           hasInitiatedPlayRef.current = false;
         } else {
-          // User manually playing
+          currentPlayer.muted = false;
           currentPlayer.play();
           setIsPlaying(true);
           isManuallyPausedRef.current = false;
@@ -585,16 +945,384 @@ export default function HomeScreen() {
       touchStartY.current = e.nativeEvent.pageY;
     };
 
-    const handleLike = () => {
-      setIsLiked(!isLiked);
+    const handleLike = async () => {
+      try {
+        const token = await AsyncStorage.getItem('accessToken');
+        if (!token) {
+          return;
+        }
+
+        const newLikedState = !isLiked;
+        setIsLiked(newLikedState);
+
+        if (newLikedState) {
+          const response = await fetchWithAuth(buildApiUrl('api/activites/likes/'), {
+            method: 'POST',
+            headers: {
+              'accept': 'application/json',
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              post_id: parseInt(item.id),
+            }),
+          });
+
+          if (response.ok) {
+            const data = await response.json();
+            if (data.likes !== undefined) {
+              setLikesCount(formatNumber(data.likes));
+            } else {
+              const currentCount = parseFormattedNumber(likesCount);
+              setLikesCount(formatNumber(currentCount + 1));
+            }
+          } else {
+            setIsLiked(!newLikedState);
+          }
+        } else {
+          const response = await fetchWithAuth(buildApiUrl(`api/activites/likes/?post_id=${parseInt(item.id)}`), {
+            method: 'DELETE',
+            headers: {
+              'accept': 'application/json',
+            },
+          });
+
+          if (response.ok) {
+            const currentCount = parseFormattedNumber(likesCount);
+            if (currentCount > 0) {
+              setLikesCount(formatNumber(currentCount - 1));
+            }
+          } else {
+            setIsLiked(!newLikedState);
+          }
+        }
+      } catch (error) {
+        setIsLiked(!isLiked);
+      }
     };
 
-    const handleBookmark = () => {
-      setIsBookmarked(!isBookmarked);
+    const handleVote = async () => {
+      try {
+        const token = await AsyncStorage.getItem('accessToken');
+        if (!token) {
+          return;
+        }
+
+        if (isVoted) {
+          return;
+        }
+
+        setIsVoted(true);
+
+        const response = await fetchWithAuth(buildApiUrl('api/activites/votes/'), {
+          method: 'POST',
+          headers: {
+            'accept': 'application/json',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            post_id: parseInt(item.id),
+          }),
+        });
+
+        if (response.ok) {
+          const data = await response.json();
+          if (data.votes !== undefined) {
+            setVotesCount(formatNumber(data.votes));
+          } else {
+            const currentCount = parseFormattedNumber(votesCount);
+            setVotesCount(formatNumber(currentCount + 1));
+          }
+        } else {
+          setIsVoted(false);
+        }
+      } catch (error) {
+        setIsVoted(false);
+      }
+    };
+
+    const handleBookmark = async () => {
+      try {
+        const token = await AsyncStorage.getItem('accessToken');
+        if (!token) {
+          return;
+        }
+
+        const newBookmarkedState = !isBookmarked;
+        setIsBookmarked(newBookmarkedState);
+
+        if (newBookmarkedState) {
+          const response = await fetchWithAuth(buildApiUrl('api/activites/saves/'), {
+            method: 'POST',
+            headers: {
+              'accept': 'application/json',
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              post_id: parseInt(item.id),
+            }),
+          });
+
+          if (response.ok) {
+            const data = await response.json();
+            if (data.saves !== undefined) {
+              setSavesCount(formatNumber(data.saves));
+            } else {
+              const currentCount = parseFormattedNumber(savesCount);
+              setSavesCount(formatNumber(currentCount + 1));
+            }
+          } else {
+            setIsBookmarked(!newBookmarkedState);
+          }
+        } else {
+          const response = await fetchWithAuth(buildApiUrl(`api/activites/saves/?post_id=${item.id}`), {
+            method: 'DELETE',
+            headers: {
+              'accept': 'application/json',
+            },
+          });
+
+          if (response.ok) {
+            const currentCount = parseFormattedNumber(savesCount);
+            if (currentCount > 0) {
+              setSavesCount(formatNumber(currentCount - 1));
+            }
+          } else {
+            setIsBookmarked(!newBookmarkedState);
+          }
+        }
+      } catch (error) {
+        setIsBookmarked(!isBookmarked);
+      }
+    };
+
+    const formatTimeAgo = (dateString: string): string => {
+      const now = new Date();
+      const commentDate = new Date(dateString);
+      const diffInSeconds = Math.floor((now.getTime() - commentDate.getTime()) / 1000);
+
+      if (diffInSeconds < 60) {
+        return `${diffInSeconds}s ago`;
+      } else if (diffInSeconds < 3600) {
+        const minutes = Math.floor(diffInSeconds / 60);
+        return `${minutes}m ago`;
+      } else if (diffInSeconds < 86400) {
+        const hours = Math.floor(diffInSeconds / 3600);
+        return `${hours}h ago`;
+      } else {
+        const days = Math.floor(diffInSeconds / 86400);
+        return `${days}d ago`;
+      }
+    };
+
+    const fetchComments = async (offset: number = 0, append: boolean = false) => {
+      try {
+        setIsLoadingComments(true);
+        const token = await AsyncStorage.getItem('accessToken');
+        
+        const endpoint = token 
+          ? `api/activites/comments/${item.id}/`
+          : `api/activites/comments/open/${item.id}/`;
+        
+        const url = `${buildApiUrl(endpoint)}?limit=${commentsLimit}&offset=${offset}`;
+        
+        const response = token
+          ? await fetchWithAuth(url, {
+              method: 'GET',
+              headers: {
+                'accept': 'application/json',
+              },
+            })
+          : await fetch(url, {
+              method: 'GET',
+              headers: {
+                'accept': 'application/json',
+              },
+            });
+
+        if (response.ok) {
+          const data: CommentsResponse = await response.json();
+          if (append) {
+            setComments(prev => [...prev, ...data.data]);
+          } else {
+            setComments(data.data);
+          }
+          setHasMoreComments(data.data.length === commentsLimit);
+          setCommentsOffset(offset + data.data.length);
+        }
+      } catch (error) {
+        // Error fetching comments
+      } finally {
+        setIsLoadingComments(false);
+      }
+    };
+
+    const loadMoreComments = () => {
+      if (!isLoadingComments && hasMoreComments) {
+        fetchComments(commentsOffset, true);
+      }
+    };
+
+    const fetchReplies = async (parentId: number) => {
+      try {
+        setLoadingReplies(prev => ({ ...prev, [parentId]: true }));
+        const token = await AsyncStorage.getItem('accessToken');
+        
+        const endpoint = token 
+          ? `api/activites/comments/${parentId}/replies`
+          : `api/activites/comments/open/${parentId}/replies`;
+        
+        const url = `${buildApiUrl(endpoint)}?limit=10&offset=0`;
+        
+        const response = token
+          ? await fetchWithAuth(url, {
+              method: 'GET',
+              headers: {
+                'accept': 'application/json',
+              },
+            })
+          : await fetch(url, {
+              method: 'GET',
+              headers: {
+                'accept': 'application/json',
+              },
+            });
+
+        if (response.ok) {
+          const data: CommentsResponse = await response.json();
+          setCommentReplies(prev => ({ ...prev, [parentId]: data.data }));
+        }
+      } catch (error) {
+        // Error fetching replies
+      } finally {
+        setLoadingReplies(prev => ({ ...prev, [parentId]: false }));
+      }
+    };
+
+    const toggleReplies = (commentId: number) => {
+      if (expandedReplies.has(commentId)) {
+        setExpandedReplies(prev => {
+          const newSet = new Set(prev);
+          newSet.delete(commentId);
+          return newSet;
+        });
+      } else {
+        setExpandedReplies(prev => new Set(prev).add(commentId));
+        if (!commentReplies[commentId]) {
+          fetchReplies(commentId);
+        }
+      }
+    };
+
+    const handlePostComment = async () => {
+      if (!commentText.trim() || isPostingComment) {
+        return;
+      }
+
+      try {
+        setIsPostingComment(true);
+        const token = await AsyncStorage.getItem('accessToken');
+        if (!token) {
+          setIsPostingComment(false);
+          return;
+        }
+
+        const response = await fetchWithAuth(buildApiUrl('api/activites/comments/'), {
+          method: 'POST',
+          headers: {
+            'accept': 'application/json',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            content: commentText.trim(),
+            post_id: parseInt(item.id),
+          }),
+        });
+
+        if (response.ok) {
+          const data = await response.json();
+          setCommentText('');
+          setCommentsOffset(0);
+          setHasMoreComments(true);
+          fetchComments(0, false);
+        } else {
+          // Handle error
+        }
+      } catch (error) {
+        // Handle error
+      } finally {
+        setIsPostingComment(false);
+      }
+    };
+
+    const fetchCurrentUser = async () => {
+      try {
+        const token = await AsyncStorage.getItem('accessToken');
+        if (!token) {
+          return;
+        }
+
+        const response = await fetchWithAuth(buildApiUrl('/user/me/'), {
+          method: 'GET',
+          headers: {
+            'accept': 'application/json',
+          },
+        });
+
+        if (response.ok) {
+          const data = await response.json();
+          if (data.user_name) {
+            setCurrentUserUsername(data.user_name);
+          }
+          if (data.profile_picture) {
+            setCurrentUserProfilePicture(buildStorageUrl(data.profile_picture));
+          }
+        }
+      } catch (error) {
+        // Error fetching user
+      }
+    };
+
+    const handleDeleteComment = async (commentId: number) => {
+      try {
+        const token = await AsyncStorage.getItem('accessToken');
+        if (!token) {
+          return;
+        }
+
+        const response = await fetchWithAuth(buildApiUrl(`api/activites/comments/${commentId}`), {
+          method: 'DELETE',
+          headers: {
+            'accept': 'application/json',
+          },
+        });
+
+        if (response.ok) {
+          setComments(prev => prev.filter(comment => comment.id !== commentId));
+          setCommentReplies(prev => {
+            const updated = { ...prev };
+            for (const key in updated) {
+              updated[key] = updated[key].filter(reply => reply.id !== commentId);
+            }
+            return updated;
+          });
+          setShowDeleteModal(false);
+          setCommentToDelete(null);
+        } else {
+          setShowDeleteModal(false);
+          setCommentToDelete(null);
+        }
+      } catch (error) {
+        setShowDeleteModal(false);
+        setCommentToDelete(null);
+      }
     };
 
     const handleComment = () => {
       setShowCommentModal(true);
+      setCommentsOffset(0);
+      setHasMoreComments(true);
+      fetchCurrentUser();
+      fetchComments(0, false);
     };
 
     const handleTouchEnd = (e: GestureResponderEvent) => {
@@ -604,12 +1332,9 @@ export default function HomeScreen() {
         const diffX = touchEndX - touchStartX.current;
         const diffY = touchEndY - touchStartY.current;
         
-        // Calculate the absolute distances
         const absDiffX = Math.abs(diffX);
         const absDiffY = Math.abs(diffY);
         
-        // Only trigger if it's primarily a horizontal swipe (horizontal movement is at least 2x vertical)
-        // And it's a swipe LEFT (right to left) with at least 80px movement
         if (absDiffX > absDiffY * 2 && diffX < -80) {
           handleProfilePress();
         }
@@ -619,7 +1344,6 @@ export default function HomeScreen() {
       }
     };
 
-    // Video wrapper - full screen
     const containerHeight = height - navBarHeight;
 
     return (
@@ -635,28 +1359,17 @@ export default function HomeScreen() {
         >
           <View style={StyleSheet.absoluteFill}>
         <View style={styles.videoWrapper} pointerEvents="box-none">
-          <VideoView
-            player={player}
-            style={styles.video}
-            contentFit="cover"
-            nativeControls={false}
-            allowsFullscreen={false}
-            allowsPictureInPicture={false}
-          />
-
-          {downloadProgress[`download_${item.id}`] !== undefined && (
-            <View style={styles.downloadProgressContainer}>
-              <ActivityIndicator size="small" color="#fff" />
-              <Text style={styles.downloadProgressText}>
-                Downloading: {Math.round(downloadProgress[`download_${item.id}`] * 100)}%
-              </Text>
-            </View>
-          )}
-
-          {downloadProgress[item.id] !== undefined && downloadProgress[item.id] < 1 && (
-            <View style={styles.preloadIndicator}>
-              <ActivityIndicator size="small" color="#fff" />
-            </View>
+          {videoSource.current && player ? (
+            <VideoView
+              player={player}
+              style={styles.video}
+              contentFit="cover"
+              nativeControls={false}
+              allowsFullscreen={false}
+              allowsPictureInPicture={false}
+            />
+          ) : (
+            <View style={styles.video} />
           )}
 
           {!isPlaying && (
@@ -690,9 +1403,13 @@ export default function HomeScreen() {
             </View>
 
             <View style={styles.actionButtons}>
-              <Pressable style={styles.actionButton}>
-                <Ionicons name="checkmark-circle" size={Platform.OS === 'android' ? 24 : 32} color="#fff" />
-                <Text style={styles.actionCount}>Vote</Text>
+              <Pressable style={styles.actionButton} onPress={handleVote}>
+                <Ionicons 
+                  name={isVoted ? "checkmark-circle" : "checkmark-circle-outline"} 
+                  size={Platform.OS === 'android' ? 24 : 32} 
+                  color={isVoted ? "#20D5EC" : "#fff"} 
+                />
+                <Text style={styles.actionCount}>{votesCount}</Text>
               </Pressable>
 
               <Pressable style={styles.actionButton} onPress={handleLike}>
@@ -701,7 +1418,7 @@ export default function HomeScreen() {
                   size={Platform.OS === 'android' ? 24 : 32} 
                   color={isLiked ? "#ff0000" : "#fff"} 
                 />
-                <Text style={styles.actionCount}>{item.likes}</Text>
+                <Text style={styles.actionCount}>{likesCount}</Text>
               </Pressable>
 
               <Pressable style={styles.actionButton} onPress={handleComment}>
@@ -715,7 +1432,7 @@ export default function HomeScreen() {
                   size={Platform.OS === 'android' ? 20 : 28} 
                   color={isBookmarked ? "#FFD700" : "#fff"} 
                 />
-                <Text style={styles.actionCount}>{item.saves}</Text>
+                <Text style={styles.actionCount}>{savesCount}</Text>
               </Pressable>
 
               <Pressable style={styles.actionButton}>
@@ -795,150 +1512,124 @@ export default function HomeScreen() {
               </Pressable>
             </View>
             
-            <ScrollView style={styles.commentsList} showsVerticalScrollIndicator={false}>
-              {/* Dummy Comments */}
-              <View style={styles.commentItem}>
-                <Image 
-                  source={require('../../assets/images/User.png')} 
-                  style={styles.commentAvatar}
-                />
-                <View style={styles.commentContent}>
-                  <Text style={styles.commentUsername}>@user123</Text>
-                  <Text style={styles.commentText}>This is amazing! 🔥</Text>
-                  <Text style={styles.commentTime}>2h ago</Text>
-                  <Pressable style={styles.replyButton}>
-                    <Text style={styles.replyText}>Reply</Text>
-                  </Pressable>
-                  
-                  {/* Replies */}
-                  <View style={styles.repliesContainer}>
-                    <View style={styles.replyItem}>
+            <ScrollView 
+              style={styles.commentsList} 
+              showsVerticalScrollIndicator={false}
+              onScroll={({ nativeEvent }) => {
+                const { layoutMeasurement, contentOffset, contentSize } = nativeEvent;
+                const isCloseToBottom = layoutMeasurement.height + contentOffset.y >= contentSize.height - 20;
+                if (isCloseToBottom && hasMoreComments && !isLoadingComments) {
+                  loadMoreComments();
+                }
+              }}
+              scrollEventThrottle={400}
+            >
+              {isLoadingComments && comments.length === 0 ? (
+                <View style={styles.commentsLoadingContainer}>
+                  <ActivityIndicator size="small" color="#20D5EC" />
+                </View>
+              ) : comments.length === 0 ? (
+                <View style={styles.commentsEmptyContainer}>
+                  <Text style={styles.commentsEmptyText}>No comments yet</Text>
+                </View>
+              ) : (
+                comments.map((comment) => (
+                  <View key={comment.id}>
+                    <View style={styles.commentItem}>
                       <Image 
-                        source={require('../../assets/images/User.png')} 
-                        style={styles.replyAvatar}
+                        source={
+                          comment.user_info.profile_picture 
+                            ? { uri: buildStorageUrl(comment.user_info.profile_picture) }
+                            : require('../../assets/images/User.png')
+                        }
+                        style={styles.commentAvatar}
                       />
-                      <View style={styles.replyContent}>
-                        <Text style={styles.replyUsername}>@reply_user1</Text>
-                        <Text style={styles.replyCommentText}>Totally agree! 🔥🔥</Text>
-                        <Text style={styles.replyTime}>1h ago</Text>
+                      <View style={styles.commentContent}>
+                        <View style={styles.commentHeaderRow}>
+                          <Text style={styles.commentUsername}>@{comment.user_info.user_name}</Text>
+                        </View>
+                        <Text style={styles.commentText}>{comment.content}</Text>
+                        <Text style={styles.commentTime}>{formatTimeAgo(comment.created_at)}</Text>
+                        {comment.replies > 0 && (
+                          <Pressable 
+                            style={styles.replyButton}
+                            onPress={() => toggleReplies(comment.id)}
+                          >
+                            {loadingReplies[comment.id] ? (
+                              <ActivityIndicator size="small" color="#20D5EC" />
+                            ) : (
+                              <Text style={styles.replyText}>
+                                {expandedReplies.has(comment.id) ? 'Hide' : 'View'} {comment.replies} {comment.replies === 1 ? 'reply' : 'replies'}
+                              </Text>
+                            )}
+                          </Pressable>
+                        )}
+                        {currentUserUsername && comment.user_info.user_name === currentUserUsername && (
+                          <Pressable 
+                            style={styles.deleteCommentButton}
+                            onPress={() => {
+                              setCommentToDelete(comment.id);
+                              deleteCommentHandlerRef.current = handleDeleteComment;
+                              setShowDeleteModal(true);
+                            }}
+                          >
+                            <Ionicons name="trash-outline" size={16} color="#ff4444" />
+                          </Pressable>
+                        )}
                       </View>
                     </View>
-                    <View style={styles.replyItem}>
-                      <Image 
-                        source={require('../../assets/images/User.png')} 
-                        style={styles.replyAvatar}
-                      />
-                      <View style={styles.replyContent}>
-                        <Text style={styles.replyUsername}>@reply_user2</Text>
-                        <Text style={styles.replyCommentText}>Same here! This is incredible</Text>
-                        <Text style={styles.replyTime}>30m ago</Text>
+                    {expandedReplies.has(comment.id) && commentReplies[comment.id] && (
+                      <View style={styles.repliesContainer}>
+                        {commentReplies[comment.id].map((reply) => (
+                          <View key={reply.id} style={styles.replyItem}>
+                            <Image 
+                              source={
+                                reply.user_info.profile_picture 
+                                  ? { uri: buildStorageUrl(reply.user_info.profile_picture) }
+                                  : require('../../assets/images/User.png')
+                              }
+                              style={styles.replyAvatar}
+                            />
+                            <View style={styles.replyContent}>
+                              <View style={styles.commentHeaderRow}>
+                                <Text style={styles.commentUsername}>@{reply.user_info.user_name}</Text>
+                              </View>
+                              <Text style={styles.commentText}>{reply.content}</Text>
+                              <Text style={styles.commentTime}>{formatTimeAgo(reply.created_at)}</Text>
+                              {currentUserUsername && reply.user_info.user_name === currentUserUsername && (
+                                <Pressable 
+                                  style={styles.deleteCommentButton}
+                                  onPress={() => {
+                                    setCommentToDelete(reply.id);
+                                    deleteCommentHandlerRef.current = handleDeleteComment;
+                                    setShowDeleteModal(true);
+                                  }}
+                                >
+                                  <Ionicons name="trash-outline" size={16} color="#ff4444" />
+                                </Pressable>
+                              )}
+                            </View>
+                          </View>
+                        ))}
                       </View>
-                    </View>
+                    )}
                   </View>
+                ))
+              )}
+              {isLoadingComments && comments.length > 0 && (
+                <View style={styles.commentsLoadingMoreContainer}>
+                  <ActivityIndicator size="small" color="#20D5EC" />
                 </View>
-              </View>
-
-              <View style={styles.commentItem}>
-                <Image 
-                  source={require('../../assets/images/User.png')} 
-                  style={styles.commentAvatar}
-                />
-                <View style={styles.commentContent}>
-                  <Text style={styles.commentUsername}>@dancer_pro</Text>
-                  <Text style={styles.commentText}>Love this content! Keep it up 💪</Text>
-                  <Text style={styles.commentTime}>5h ago</Text>
-                  <Pressable style={styles.replyButton}>
-                    <Text style={styles.replyText}>Reply</Text>
-                  </Pressable>
-                </View>
-              </View>
-
-              <View style={styles.commentItem}>
-                <Image 
-                  source={require('../../assets/images/User.png')} 
-                  style={styles.commentAvatar}
-                />
-                <View style={styles.commentContent}>
-                  <Text style={styles.commentUsername}>@creative_mind</Text>
-                  <Text style={styles.commentText}>So inspiring! ✨</Text>
-                  <Text style={styles.commentTime}>1d ago</Text>
-                  <Pressable style={styles.replyButton}>
-                    <Text style={styles.replyText}>Reply</Text>
-                  </Pressable>
-                  
-                  {/* Replies */}
-                  <View style={styles.repliesContainer}>
-                    <View style={styles.replyItem}>
-                      <Image 
-                        source={require('../../assets/images/User.png')} 
-                        style={styles.replyAvatar}
-                      />
-                      <View style={styles.replyContent}>
-                        <Text style={styles.replyUsername}>@fan_account</Text>
-                        <Text style={styles.replyCommentText}>Right? This made my day! ✨</Text>
-                        <Text style={styles.replyTime}>12h ago</Text>
-                      </View>
-                    </View>
-                  </View>
-                </View>
-              </View>
-
-              <View style={styles.commentItem}>
-                <Image 
-                  source={require('../../assets/images/User.png')} 
-                  style={styles.commentAvatar}
-                />
-                <View style={styles.commentContent}>
-                  <Text style={styles.commentUsername}>@tech_guru</Text>
-                  <Text style={styles.commentText}>Great work! This is exactly what I needed to see today.</Text>
-                  <Text style={styles.commentTime}>2d ago</Text>
-                  <Pressable style={styles.replyButton}>
-                    <Text style={styles.replyText}>Reply</Text>
-                  </Pressable>
-                  
-                  {/* Replies */}
-                  <View style={styles.repliesContainer}>
-                    <View style={styles.replyItem}>
-                      <Image 
-                        source={require('../../assets/images/User.png')} 
-                        style={styles.replyAvatar}
-                      />
-                      <View style={styles.replyContent}>
-                        <Text style={styles.replyUsername}>@tech_lover</Text>
-                        <Text style={styles.replyCommentText}>Couldn't agree more! This is exactly what I was thinking</Text>
-                        <Text style={styles.replyTime}>1d ago</Text>
-                      </View>
-                    </View>
-                    <View style={styles.replyItem}>
-                      <Image 
-                        source={require('../../assets/images/User.png')} 
-                        style={styles.replyAvatar}
-                      />
-                      <View style={styles.replyContent}>
-                        <Text style={styles.replyUsername}>@enthusiast</Text>
-                        <Text style={styles.replyCommentText}>Same here! Great perspective</Text>
-                        <Text style={styles.replyTime}>18h ago</Text>
-                      </View>
-                    </View>
-                    <View style={styles.replyItem}>
-                      <Image 
-                        source={require('../../assets/images/User.png')} 
-                        style={styles.replyAvatar}
-                      />
-                      <View style={styles.replyContent}>
-                        <Text style={styles.replyUsername}>@commenter</Text>
-                        <Text style={styles.replyCommentText}>Absolutely! 💯</Text>
-                        <Text style={styles.replyTime}>15h ago</Text>
-                      </View>
-                    </View>
-                  </View>
-                </View>
-              </View>
+              )}
             </ScrollView>
 
             <View style={styles.commentInputContainer}>
               <Image 
-                source={require('../../assets/images/User.png')} 
+                source={
+                  currentUserProfilePicture 
+                    ? { uri: currentUserProfilePicture }
+                    : require('../../assets/images/User.png')
+                } 
                 style={styles.inputAvatar}
               />
               <TextInput
@@ -950,15 +1641,21 @@ export default function HomeScreen() {
                 multiline
               />
               <Pressable 
-                style={[styles.sendButton, !commentText.trim() && styles.sendButtonDisabled]}
-                disabled={!commentText.trim()}
+                style={[styles.sendButton, (!commentText.trim() || isPostingComment) && styles.sendButtonDisabled]}
+                disabled={!commentText.trim() || isPostingComment}
+                onPress={handlePostComment}
               >
-                <Ionicons name="send" size={20} color={commentText.trim() ? "#20D5EC" : "#ccc"} />
+                {isPostingComment ? (
+                  <ActivityIndicator size="small" color="#20D5EC" />
+                ) : (
+                  <Ionicons name="send" size={20} color={commentText.trim() ? "#20D5EC" : "#ccc"} />
+                )}
               </Pressable>
             </View>
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
       </View>
     );
   };
@@ -1043,6 +1740,48 @@ export default function HomeScreen() {
             setShowSignUpModal(false);
           }}
         />
+        
+        {/* Delete Comment Confirmation Modal */}
+        <Modal
+          visible={showDeleteModal}
+          transparent={true}
+          animationType="fade"
+          onRequestClose={() => {
+            setShowDeleteModal(false);
+            setCommentToDelete(null);
+            deleteCommentHandlerRef.current = null;
+          }}
+        >
+          <View style={styles.deleteModalOverlay}>
+            <View style={styles.deleteModalContainer}>
+              <Text style={styles.deleteModalTitle}>Delete Comment</Text>
+              <Text style={styles.deleteModalText}>Are you sure you want to delete this comment? This action cannot be undone.</Text>
+              <View style={styles.deleteModalButtons}>
+                <Pressable 
+                  style={[styles.deleteModalButton, styles.deleteModalCancelButton]}
+                  onPress={() => {
+                    setShowDeleteModal(false);
+                    setCommentToDelete(null);
+                    deleteCommentHandlerRef.current = null;
+                  }}
+                >
+                  <Text style={styles.deleteModalCancelText}>Cancel</Text>
+                </Pressable>
+                <Pressable 
+                  style={[styles.deleteModalButton, styles.deleteModalConfirmButton]}
+                  onPress={async () => {
+                    if (commentToDelete && deleteCommentHandlerRef.current) {
+                      await deleteCommentHandlerRef.current(commentToDelete);
+                      deleteCommentHandlerRef.current = null;
+                    }
+                  }}
+                >
+                  <Text style={styles.deleteModalConfirmText}>Delete</Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        </Modal>
       </View>
     </SafeAreaView>
   );
@@ -1358,6 +2097,7 @@ const styles = StyleSheet.create({
   },
   commentContent: {
     flex: 1,
+    position: 'relative',
   },
   commentUsername: {
     fontSize: 14,
@@ -1416,24 +2156,26 @@ const styles = StyleSheet.create({
     opacity: 0.5,
   },
   repliesContainer: {
-    marginTop: 12,
-    marginLeft: 32,
+    marginLeft: 48,
+    marginTop: 8,
+    marginBottom: 8,
     paddingLeft: 12,
     borderLeftWidth: 2,
     borderLeftColor: '#e0e0e0',
   },
   replyItem: {
     flexDirection: 'row',
-    marginBottom: 12,
+    marginBottom: 16,
   },
   replyAvatar: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     marginRight: 10,
   },
   replyContent: {
     flex: 1,
+    position: 'relative',
   },
   replyUsername: {
     fontSize: 13,
@@ -1471,5 +2213,86 @@ const styles = StyleSheet.create({
   emptyText: {
     color: '#fff',
     fontSize: 16,
+  },
+  commentsLoadingContainer: {
+    paddingVertical: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  commentsEmptyContainer: {
+    paddingVertical: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  commentsEmptyText: {
+    color: '#999',
+    fontSize: 14,
+  },
+  commentsLoadingMoreContainer: {
+    paddingVertical: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  commentHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  deleteCommentButton: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    padding: 4,
+  },
+  deleteModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  deleteModalContainer: {
+    backgroundColor: '#fff',
+    borderRadius: 16,
+    padding: 24,
+    width: width * 0.85,
+    maxWidth: 400,
+  },
+  deleteModalTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#000',
+    marginBottom: 12,
+  },
+  deleteModalText: {
+    fontSize: 14,
+    color: '#666',
+    marginBottom: 24,
+    lineHeight: 20,
+  },
+  deleteModalButtons: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 12,
+  },
+  deleteModalButton: {
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    borderRadius: 8,
+  },
+  deleteModalCancelButton: {
+    backgroundColor: '#f5f5f5',
+  },
+  deleteModalCancelText: {
+    color: '#666',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  deleteModalConfirmButton: {
+    backgroundColor: '#ff4444',
+  },
+  deleteModalConfirmText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '600',
   },
 });

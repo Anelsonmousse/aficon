@@ -1,13 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Tabs, useRouter } from 'expo-router';
-import React from 'react';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Tabs, usePathname, useRouter, useSegments } from 'expo-router';
+import React, { useEffect, useRef } from 'react';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { HapticTab } from '@/components/haptic-tab';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useRefresh } from '@/contexts/RefreshContext';
 
 function CreateTabButton(props: any) {
   const router = useRouter();
@@ -22,9 +23,62 @@ function CreateTabButton(props: any) {
   );
 }
 
+function HomeTabButton(props: any) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const segments = useSegments();
+  const { setIsRefreshing } = useRefresh();
+  const lastPathnameRef = useRef(pathname);
+  
+  // Update ref when pathname changes
+  useEffect(() => {
+    lastPathnameRef.current = pathname;
+  }, [pathname]);
+  
+  const handlePress = (e: any) => {
+    const currentPathname = pathname || lastPathnameRef.current;
+    
+    // Check if we're on the home/index page using multiple methods
+    const isOnHomePage = 
+      currentPathname === '/(tabs)/index' || 
+      currentPathname === '/(tabs)' ||
+      currentPathname === '/' ||
+      currentPathname?.includes('/(tabs)/index') ||
+      currentPathname?.endsWith('/index') ||
+      (segments.length === 1 && segments[0] === '(tabs)') ||
+      (segments.length === 2 && segments[0] === '(tabs)' && segments[1] === 'index') ||
+      (segments.length === 0) ||
+      (segments.length === 1 && segments[0] === 'index');
+    
+    console.log('HomeTabButton pressed - pathname:', currentPathname, 'segments:', segments, 'isOnHomePage:', isOnHomePage);
+    
+    if (isOnHomePage) {
+      // If already on home page, trigger refresh and prevent navigation
+      console.log('Already on home - triggering refresh');
+      setIsRefreshing(true);
+      // Don't call props.onPress to prevent navigation
+      // Return early to prevent default navigation
+      return;
+    } else {
+      // Navigate to home page normally
+      console.log('Not on home - navigating to home');
+      // Call the original onPress to allow navigation
+      props.onPress?.(e);
+    }
+  };
+  
+  return (
+    <HapticTab
+      {...props}
+      onPress={handlePress}
+    />
+  );
+}
+
 export default function TabLayout() {
   const colorScheme = useColorScheme();
   const insets = useSafeAreaInsets();
+  const { isRefreshing } = useRefresh();
 
   return (
     <Tabs
@@ -45,7 +99,14 @@ export default function TabLayout() {
         name="index"
         options={{
           title: 'Home',
-          tabBarIcon: ({ color }) => <IconSymbol size={24} name="house.fill" color={color} />,
+          tabBarIcon: ({ color }) => (
+            isRefreshing ? (
+              <ActivityIndicator size="small" color={color} />
+            ) : (
+              <IconSymbol size={24} name="house.fill" color={color} />
+            )
+          ),
+          tabBarButton: HomeTabButton,
         }}
       />
       <Tabs.Screen

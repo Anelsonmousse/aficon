@@ -2,6 +2,7 @@ import { useUpload } from '@/contexts/UploadContext';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as FileSystem from 'expo-file-system/legacy';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import { useEffect, useState } from 'react';
@@ -40,7 +41,7 @@ interface CategoriesResponse {
 
 export default function UploadScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ videoUri: string }>();
+  const params = useLocalSearchParams<{ videoUri: string; trimStart?: string; trimEnd?: string }>();
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
   const { setUploadStatus } = useUpload();
@@ -52,6 +53,8 @@ export default function UploadScreen() {
   const [isUploading, setIsUploading] = useState(false);
 
   const videoUri = params.videoUri;
+  const trimStart = params.trimStart ? parseFloat(params.trimStart) : undefined;
+  const trimEnd = params.trimEnd ? parseFloat(params.trimEnd) : undefined;
 
   // Video player for preview
   const player = useVideoPlayer(videoUri || '', (player) => {
@@ -141,13 +144,36 @@ export default function UploadScreen() {
       return;
     }
 
+    // Check file size before uploading (limit to 100MB as a reasonable default)
+    try {
+      const fileInfo = await FileSystem.getInfoAsync(videoUri);
+      if (fileInfo.exists && fileInfo.size) {
+        const fileSizeMB = fileInfo.size / (1024 * 1024);
+        const maxSizeMB = 100; // 100MB limit
+        
+        if (fileSizeMB > maxSizeMB) {
+          Alert.alert(
+            'File Too Large',
+            `The video file is ${fileSizeMB.toFixed(2)}MB, which exceeds the maximum allowed size of ${maxSizeMB}MB. Please choose a smaller video.`,
+            [{ text: 'OK' }]
+          );
+          return;
+        }
+        
+        console.log(`📊 Video file size: ${fileSizeMB.toFixed(2)}MB`);
+      }
+    } catch (error) {
+      console.warn('Could not check file size:', error);
+      // Continue with upload even if size check fails
+    }
+
     setIsUploading(true);
 
     // Set upload status and navigate back immediately
     setUploadStatus({
       isUploading: true,
       status: 'uploading',
-      message: 'Uploading video...',
+      message: 'Preparing upload...',
     });
 
     // Navigate back to home immediately
@@ -168,31 +194,169 @@ export default function UploadScreen() {
         return;
       }
 
-      // Create FormData for multipart/form-data upload
+      // Step 1: Extract file extension from video URI
+      const getFileExtension = (uri: string): string => {
+        // Extract extension from URI (handle both file:// and content:// URIs)
+        const match = uri.match(/\.([a-zA-Z0-9]+)(\?|$)/);
+        if (match) {
+          const ext = match[1].toLowerCase();
+          // Normalize common video extensions
+          if (ext === 'mov') return 'mov';
+          if (ext === 'mp4') return 'mp4';
+          if (ext === 'quicktime') return 'mov';
+          return ext;
+        }
+        // Default to mp4 if extension not found
+        return 'mp4';
+      };
+
+      const fileExt = getFileExtension(videoUri);
+      console.log('📁 File extension:', fileExt);
+
+      // Step 2: Get signed URL from media endpoint
+      setUploadStatus({
+        isUploading: true,
+        status: 'uploading',
+        message: 'Getting upload URL...',
+      });
+
+      const mediaUrl = `${buildApiUrl('api/activites/posts/media/')}?ext=${fileExt}`;
+      console.log('📤 Media URL:', mediaUrl);
+
+      const mediaResponse = await fetchWithAuth(mediaUrl, {
+        method: 'POST',
+        headers: {
+          'accept': 'application/json',
+        },
+      });
+
+      if (!mediaResponse.ok) {
+        const errorText = await mediaResponse.text();
+        console.error('❌ Failed to get signed URL:', errorText);
+        throw new Error('Failed to get upload URL');
+      }
+
+      const mediaData = await mediaResponse.json();
+      console.log('✅ Signed URL received:', {
+        media_id: mediaData.media_id,
+        signed_url: mediaData.signed_url?.url?.substring(0, 50) + '...',
+      });
+
+      const signedUrl = mediaData.signed_url?.url;
+      const mediaId = mediaData.media_id;
+
+      if (!signedUrl || !mediaId) {
+        throw new Error('Invalid response from media endpoint');
+      }
+
+      // Step 3: Upload video file to signed URL
+      setUploadStatus({
+        isUploading: true,
+        status: 'uploading',
+        message: 'Uploading video to storage...',
+      });
+
+      // For React Native, use XMLHttpRequest for better binary upload support
+      const uploadToSignedUrl = (): Promise<{ ok: boolean; status: number; statusText: string }> => {
+        return new Promise((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          
+          xhr.open('PUT', signedUrl, true);
+          xhr.setRequestHeader('Content-Type', `video/${fileExt}`);
+          
+          xhr.onload = () => {
+            if (xhr.status >= 200 && xhr.status < 300) {
+              resolve({
+                ok: true,
+                status: xhr.status,
+                statusText: xhr.statusText,
+              });
+            } else {
+              reject(new Error(`Upload failed with status ${xhr.status}: ${xhr.responseText}`));
+            }
+          };
+          
+          xhr.onerror = () => {
+            reject(new Error('Network error during upload'));
+          };
+          
+          xhr.ontimeout = () => {
+            reject(new Error('Upload timeout'));
+          };
+          
+          xhr.onprogress = (event) => {
+            if (event.lengthComputable) {
+              const percentComplete = (event.loaded / event.total) * 100;
+              console.log(`Upload progress: ${percentComplete.toFixed(2)}%`);
+            }
+          };
+          
+          // Read file and upload
+          if (videoUri.startsWith('file://') || videoUri.startsWith('content://')) {
+            // For local files, read as base64 and convert to binary
+            FileSystem.readAsStringAsync(videoUri, {
+              encoding: FileSystem.EncodingType.Base64,
+            })
+              .then((base64Data) => {
+                // Convert base64 to binary
+                const binaryString = atob(base64Data);
+                const bytes = new Uint8Array(binaryString.length);
+                for (let i = 0; i < binaryString.length; i++) {
+                  bytes[i] = binaryString.charCodeAt(i);
+                }
+                xhr.send(bytes.buffer);
+              })
+              .catch(reject);
+          } else {
+            // For remote URLs, fetch first then upload
+            fetch(videoUri)
+              .then((res) => res.blob())
+              .then((blob) => {
+                blob.arrayBuffer().then((buffer) => {
+                  xhr.send(buffer);
+                });
+              })
+              .catch(reject);
+          }
+        });
+      };
+      
+      const uploadResponse = await uploadToSignedUrl();
+
+      if (!uploadResponse.ok) {
+        console.error('❌ Failed to upload to signed URL:', uploadResponse.statusText);
+        throw new Error(`Failed to upload video to storage: ${uploadResponse.statusText}`);
+      }
+
+      console.log('✅ Video uploaded to storage successfully');
+
+      // Step 4: Create post with media_id
+      setUploadStatus({
+        isUploading: true,
+        status: 'uploading',
+        message: 'Creating post...',
+      });
+
       const formData = new FormData();
       
-      // Add video file (use 'media' field name)
-      formData.append('media', {
-        uri: videoUri,
-        type: 'video/mp4',
-        name: 'video.mp4',
-      } as any);
+      // Add media_id instead of media file
+      formData.append('media_id', mediaId);
 
       // Add description
       formData.append('description', description.trim());
 
-      // Add category_id (not category)
+      // Add category_id
       formData.append('category_id', selectedCategory.toString());
 
-      const url = buildApiUrl('api/activites/posts/');
-      console.log('📤 Upload URL:', url);
-      console.log('📝 Upload data:', {
+      const postUrl = buildApiUrl('api/activites/posts/');
+      console.log('📤 Post creation URL:', postUrl);
+      console.log('📝 Post data:', {
         description: description.trim(),
         category_id: selectedCategory,
-        videoUri: videoUri.substring(0, 50) + '...',
+        media_id: mediaId,
       });
 
-      const response = await fetchWithAuth(url, {
+      const response = await fetchWithAuth(postUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'multipart/form-data',
@@ -203,6 +367,18 @@ export default function UploadScreen() {
       console.log('📥 Response status:', response.status);
       console.log('📥 Response statusText:', response.statusText);
       console.log('📥 Response headers:', Object.fromEntries(response.headers.entries()));
+
+      // Handle 413 Request Entity Too Large error before parsing
+      if (response.status === 413) {
+        const responseText = await response.text();
+        console.error('❌ File too large (413):', responseText);
+        setUploadStatus({
+          isUploading: false,
+          status: 'error',
+          message: 'Video file is too large. Please choose a smaller video file.',
+        });
+        return;
+      }
 
       // Get response text first to see what we're actually receiving
       const responseText = await response.text();

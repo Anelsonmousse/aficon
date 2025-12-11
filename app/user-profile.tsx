@@ -1,78 +1,84 @@
+import { buildApiUrl, buildStorageUrl, convertGsUrlToHttps, fetchWithAuth } from '@/constants/api';
 import { FontAwesome, Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useMemo, useRef, useState } from 'react';
-import { Dimensions, FlatList, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, useWindowDimensions, View } from 'react-native';
+import { useVideoPlayer, VideoView } from 'expo-video';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Dimensions, FlatList, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const { width } = Dimensions.get('window');
 
-const profileVideos = [
-  {
-    id: '1',
-    thumbnail: 'https://picsum.photos/200/300?random=1',
-    views: '2.4M',
-    likes: '345K',
-    votes: '12K',
-    comments: '8.2K',
-    saves: '45K',
-    shares: '3.1K',
-  },
-  {
-    id: '2',
-    thumbnail: 'https://picsum.photos/200/300?random=2',
-    views: '1.8M',
-    likes: '287K',
-    votes: '9.5K',
-    comments: '6.8K',
-    saves: '38K',
-    shares: '2.4K',
-  },
-  {
-    id: '3',
-    thumbnail: 'https://picsum.photos/200/300?random=3',
-    views: '3.2M',
-    likes: '512K',
-    votes: '18K',
-    comments: '12.5K',
-    saves: '67K',
-    shares: '4.8K',
-  },
-  {
-    id: '4',
-    thumbnail: 'https://picsum.photos/200/300?random=4',
-    views: '1.2M',
-    likes: '198K',
-    votes: '7.2K',
-    comments: '4.9K',
-    saves: '29K',
-    shares: '1.8K',
-  },
-  {
-    id: '5',
-    thumbnail: 'https://picsum.photos/200/300?random=5',
-    views: '4.1M',
-    likes: '623K',
-    votes: '22K',
-    comments: '15.3K',
-    saves: '89K',
-    shares: '6.2K',
-  },
-  {
-    id: '6',
-    thumbnail: 'https://picsum.photos/200/300?random=6',
-    views: '2.9M',
-    likes: '421K',
-    votes: '15K',
-    comments: '10.7K',
-    saves: '56K',
-    shares: '4.1K',
-  },
-];
+interface PostUserInfo {
+  user_name: string;
+  first_name: string;
+  last_name: string;
+  profile_picture: string | null;
+}
+
+interface PostCategoryInfo {
+  id: number;
+  name: string;
+}
+
+interface Post {
+  id: number;
+  description: string;
+  category_id: number;
+  user_id: number;
+  comments: number;
+  likes: number;
+  saves: number;
+  votes: number;
+  liked: boolean;
+  saved: boolean;
+  voted: boolean;
+  followed: boolean;
+  media_type: string;
+  source_media: string;
+  hls_media: string | null;
+  thumbnail: string;
+  user_info: PostUserInfo;
+  category_info: PostCategoryInfo;
+  created_at: string;
+  updated_at: string;
+}
+
+interface PostsResponse {
+  data: Post[];
+  total_count: number;
+}
+
+interface VideoItem {
+  id: string;
+  thumbnail: string;
+  videoUrl: string;
+  views: string;
+  likes: string;
+  votes: string;
+  comments: string;
+  saves: string;
+  shares: string;
+}
 
 const tabs = [
   { id: 'Videos', icon: 'grid-outline', activeIcon: 'grid' },
   { id: 'Tagged', icon: 'pricetag-outline', activeIcon: 'pricetag' },
 ];
+
+interface UserData {
+  id: string;
+  username: string;
+  displayName: string;
+  bio: string;
+  followers: string;
+  following: string;
+  likes: string;
+  videos: number;
+  isFollowing: boolean;
+  isPrivate: boolean;
+  profilePicture?: string;
+}
 
 export default function UserProfileScreen() {
   const params = useLocalSearchParams();
@@ -84,25 +90,258 @@ export default function UserProfileScreen() {
   const userId = params.userId as string;
   const username = params.username as string;
   
-  // This would fetch user data based on userId in a real app
-  const userData = {
+  const [userData, setUserData] = useState<UserData>({
     id: userId,
     username: username || 'user',
     displayName: username?.replace('@', '').replace('_', ' ') || 'User',
-    bio: 'Digital Creator 🎬\nFollow for daily content!',
-    followers: '2.5M',
-    following: '245',
-    likes: '15.7M',
-    videos: 127,
+    bio: '',
+    followers: '0',
+    following: '0',
+    likes: '0',
+    videos: 0,
     isFollowing: false,
     isPrivate: false,
-  };
-  
+  });
+  const [isLoadingUser, setIsLoadingUser] = useState(true);
   const [activeTab, setActiveTab] = useState('Videos');
-  const [isFollowing, setIsFollowing] = useState(userData.isFollowing);
+  const [isFollowing, setIsFollowing] = useState(false);
   const [isSubscribed, setIsSubscribed] = useState(false);
   const [fullScreenIndex, setFullScreenIndex] = useState<number | null>(null);
   const fullScreenFlatListRef = useRef<FlatList>(null);
+  const [profileVideos, setProfileVideos] = useState<VideoItem[]>([]);
+  const [isLoadingPosts, setIsLoadingPosts] = useState(false);
+  const [postsOffset, setPostsOffset] = useState(0);
+  const [hasMorePosts, setHasMorePosts] = useState(true);
+
+  // Format numbers for display
+  const formatNumber = (num: number): string => {
+    if (num >= 1000000) {
+      return `${(num / 1000000).toFixed(1)}M`;
+    } else if (num >= 1000) {
+      return `${(num / 1000).toFixed(1)}K`;
+    }
+    return num.toString();
+  };
+
+  // Fetch user posts
+  const fetchUserPosts = async (offset: number = 0, append: boolean = false) => {
+    if (!userId || isLoadingPosts) return;
+    
+    try {
+      setIsLoadingPosts(true);
+      const token = await AsyncStorage.getItem('accessToken');
+      
+      const url = `${buildApiUrl(`api/activites/posts/users/${userId}/`)}?limit=10&offset=${offset}`;
+      
+      const response = token
+        ? await fetchWithAuth(url, {
+            method: 'GET',
+            headers: {
+              'accept': 'application/json',
+            },
+          })
+        : await fetch(url, {
+            method: 'GET',
+            headers: {
+              'accept': 'application/json',
+            },
+          });
+
+      if (response.ok) {
+        const data: PostsResponse = await response.json();
+        
+        if (data.data && data.data.length > 0) {
+          const mappedVideos: VideoItem[] = data.data.map((post) => {
+            const thumbnailUrl = post.thumbnail 
+              ? convertGsUrlToHttps(buildStorageUrl(post.thumbnail))
+              : '';
+            const videoUrl = post.hls_media 
+              ? convertGsUrlToHttps(buildStorageUrl(post.hls_media))
+              : buildStorageUrl(post.source_media);
+            
+            // Debug: Log thumbnail URL to help diagnose issues
+            if (!thumbnailUrl) {
+              console.log('Warning: No thumbnail URL for post', post.id);
+            }
+            
+            return {
+              id: post.id.toString(),
+              thumbnail: thumbnailUrl,
+              videoUrl: videoUrl,
+              views: formatNumber(0), // Views not in API response
+              likes: formatNumber(post.likes),
+              votes: formatNumber(post.votes),
+              comments: formatNumber(post.comments),
+              saves: formatNumber(post.saves),
+              shares: formatNumber(0), // Shares not in API response
+            };
+          });
+
+          if (append) {
+            setProfileVideos(prev => [...prev, ...mappedVideos]);
+          } else {
+            setProfileVideos(mappedVideos);
+          }
+
+          setPostsOffset(offset + mappedVideos.length);
+          setHasMorePosts(mappedVideos.length === 10);
+        } else {
+          setHasMorePosts(false);
+        }
+      }
+    } catch (error) {
+      console.error('Error fetching user posts:', error);
+    } finally {
+      setIsLoadingPosts(false);
+    }
+  };
+
+  // Handle follow/unfollow
+  const handleFollow = async () => {
+    try {
+      const token = await AsyncStorage.getItem('accessToken');
+      if (!token) {
+        // User needs to be logged in to follow
+        return;
+      }
+
+      const newFollowingState = !isFollowing;
+      setIsFollowing(newFollowingState); // Optimistic update
+
+      if (newFollowingState) {
+        // Follow the user
+        const url = `${buildApiUrl('api/followers/')}?user_id=${userId}`;
+        const response = await fetchWithAuth(url, {
+          method: 'POST',
+          headers: {
+            'accept': 'application/json',
+          },
+        });
+
+        if (response.ok) {
+          // Update followers count optimistically
+          const currentFollowers = parseFormattedNumber(userData.followers);
+          setUserData(prev => ({
+            ...prev,
+            followers: formatNumber(currentFollowers + 1),
+          }));
+        } else {
+          // Revert on error
+          setIsFollowing(!newFollowingState);
+        }
+      } else {
+        // Unfollow the user (DELETE request) - use /api/followers/{id}
+        const url = buildApiUrl(`api/followers/${userId}`);
+        const response = await fetchWithAuth(url, {
+          method: 'DELETE',
+          headers: {
+            'accept': 'application/json',
+          },
+        });
+
+        if (response.ok) {
+          // Update followers count optimistically
+          const currentFollowers = parseFormattedNumber(userData.followers);
+          if (currentFollowers > 0) {
+            setUserData(prev => ({
+              ...prev,
+              followers: formatNumber(currentFollowers - 1),
+            }));
+          }
+        } else {
+          // Revert on error
+          setIsFollowing(!newFollowingState);
+        }
+      }
+    } catch (error) {
+      // Revert on error
+      setIsFollowing(!isFollowing);
+    }
+  };
+
+  // Parse formatted numbers back to integers
+  const parseFormattedNumber = (formatted: string): number => {
+    if (formatted.includes('M')) {
+      return Math.floor(parseFloat(formatted.replace('M', '')) * 1000000);
+    } else if (formatted.includes('K')) {
+      return Math.floor(parseFloat(formatted.replace('K', '')) * 1000);
+    }
+    return parseInt(formatted) || 0;
+  };
+
+  // Fetch user data from API
+  useEffect(() => {
+    const fetchUserData = async () => {
+      try {
+        setIsLoadingUser(true);
+        const token = await AsyncStorage.getItem('accessToken');
+        
+        // Use the userId from params
+        const url = `${buildApiUrl(`api/user/${userId}/`)}?user_id=${userId}`;
+        
+        // Try with auth first, fallback to regular fetch if no token
+        const response = token
+          ? await fetchWithAuth(url, {
+              method: 'GET',
+              headers: {
+                'accept': 'application/json',
+              },
+            })
+          : await fetch(url, {
+              method: 'GET',
+              headers: {
+                'accept': 'application/json',
+              },
+            });
+
+        if (response.ok) {
+          const data = await response.json();
+          
+          // Combine first_name and last_name for displayName
+          const displayName = data.first_name && data.last_name 
+            ? `${data.first_name} ${data.last_name}`.trim()
+            : data.first_name || data.last_name || data.user_name || 'User';
+          
+          // Build profile picture URL if available
+          const profilePictureUrl = data.profile_picture 
+            ? buildStorageUrl(data.profile_picture)
+            : undefined;
+          
+          setUserData({
+            id: data.id.toString(),
+            username: data.user_name || username || 'user',
+            displayName: displayName,
+            bio: '', // Bio field not in API response, can be added later
+            followers: formatNumber(data.followers || 0),
+            following: formatNumber(data.following || 0),
+            likes: formatNumber(data.likes || 0),
+            videos: data.videos || 0,
+            isFollowing: false, // This would need a separate endpoint to check
+            isPrivate: false, // This would need a separate endpoint to check
+            profilePicture: profilePictureUrl,
+          });
+        }
+      } catch (error) {
+        console.error('Error fetching user data:', error);
+      } finally {
+        setIsLoadingUser(false);
+      }
+    };
+
+    if (userId) {
+      fetchUserData();
+      fetchUserPosts(0, false);
+    } else {
+      setIsLoadingUser(false);
+    }
+  }, [userId]);
+
+  // Load more posts when scrolling
+  const loadMorePosts = () => {
+    if (hasMorePosts && !isLoadingPosts) {
+      fetchUserPosts(postsOffset, true);
+    }
+  };
 
   const navBarHeight = Platform.OS === 'ios' ? 40 + insets.bottom : 30 + insets.bottom;
 
@@ -130,15 +369,30 @@ export default function UserProfileScreen() {
     []
   );
 
-  const renderFullScreenItem = ({ item, index }: { item: any; index: number }) => {
+  const FullScreenVideoItem = ({ item, index }: { item: VideoItem; index: number }) => {
     const isActive = fullScreenIndex === index;
-    
+    const player = useVideoPlayer(item.videoUrl, (player) => {
+      player.loop = true;
+      player.muted = false;
+    });
+
+    useEffect(() => {
+      if (isActive && player) {
+        player.play();
+      } else if (!isActive && player) {
+        player.pause();
+        player.muted = true;
+      }
+    }, [isActive, player]);
+
     return (
       <View style={[styles.fullScreenItem, { height: windowDimensions.height }]}>
-        <Image 
-          source={{ uri: item.thumbnail }} 
-          style={styles.fullScreenImage}
-          resizeMode="cover"
+        <VideoView
+          player={player}
+          style={styles.fullScreenVideo}
+          contentFit="cover"
+          nativeControls={false}
+          allowsFullscreen={false}
         />
         
         {/* Navigation Bar */}
@@ -195,32 +449,70 @@ export default function UserProfileScreen() {
     );
   };
 
-  const renderVideoGrid = () => (
-    <View style={styles.videoGrid}>
-      {profileVideos.map((video, index) => (
-        <Pressable 
-          key={video.id} 
-          style={styles.videoItem}
-          onPress={() => openFullScreen(index)}
-        >
-          <Image 
-            source={{ uri: video.thumbnail }} 
-            style={styles.videoThumbnail}
-          />
-          <View style={styles.videoOverlay}>
-            <View style={styles.videoStats}>
-              <Ionicons name="play" size={12} color="#fff" />
-              <Text style={styles.videoStatText}>{video.views}</Text>
+  const renderFullScreenItem = ({ item, index }: { item: VideoItem; index: number }) => {
+    return <FullScreenVideoItem item={item} index={index} />;
+  };
+
+  const renderVideoGrid = () => {
+    if (isLoadingPosts && profileVideos.length === 0) {
+      return (
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color="#20D5EC" />
+        </View>
+      );
+    }
+
+    if (profileVideos.length === 0) {
+      return (
+        <View style={styles.emptyState}>
+          <Ionicons name="videocam-outline" size={64} color={isDark ? '#666' : '#666'} />
+          <Text style={[styles.emptyStateTitle, dynamicStyles.emptyStateTitle]}>No videos yet</Text>
+          <Text style={[styles.emptyStateText, dynamicStyles.emptyStateText]}>Videos will appear here</Text>
+        </View>
+      );
+    }
+
+    return (
+      <View style={styles.videoGrid}>
+        {profileVideos.map((video, index) => (
+          <Pressable 
+            key={video.id} 
+            style={styles.videoItem}
+            onPress={() => openFullScreen(index)}
+          >
+            <Image 
+              source={{ uri: video.thumbnail }} 
+              style={styles.videoThumbnail}
+              resizeMode="cover"
+              onError={(error) => {
+                console.log('Image load error for video', video.id, ':', error.nativeEvent.error);
+                console.log('Thumbnail URL:', video.thumbnail);
+              }}
+            />
+            <View style={styles.videoOverlay}>
+              <View style={styles.videoStats}>
+                <Ionicons name="play" size={12} color="#fff" />
+                <Text style={styles.videoStatText}>{video.views}</Text>
+              </View>
+              <View style={styles.videoStats}>
+                <Ionicons name="heart" size={12} color="#fff" />
+                <Text style={styles.videoStatText}>{video.likes}</Text>
+              </View>
             </View>
-            <View style={styles.videoStats}>
-              <Ionicons name="heart" size={12} color="#fff" />
-              <Text style={styles.videoStatText}>{video.likes}</Text>
-            </View>
-          </View>
-        </Pressable>
-      ))}
-    </View>
-  );
+          </Pressable>
+        ))}
+        {hasMorePosts && (
+          <Pressable style={styles.loadMoreButton} onPress={loadMorePosts}>
+            {isLoadingPosts ? (
+              <ActivityIndicator size="small" color="#20D5EC" />
+            ) : (
+              <Text style={styles.loadMoreText}>Load More</Text>
+            )}
+          </Pressable>
+        )}
+      </View>
+    );
+  };
 
   const renderLikedContent = () => (
     <View style={styles.emptyState}>
@@ -296,6 +588,17 @@ export default function UserProfileScreen() {
     },
   };
 
+  if (isLoadingUser) {
+    return (
+      <SafeAreaView style={[styles.safeArea, dynamicStyles.safeArea]} edges={['top']}>
+        <View style={[styles.container, dynamicStyles.container, styles.loadingContainer]}>
+          <ActivityIndicator size="large" color="#20D5EC" />
+          <Text style={[styles.loadingText, dynamicStyles.emptyStateText]}>Loading profile...</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={[styles.safeArea, dynamicStyles.safeArea]} edges={['top']}>
       <View style={[styles.container, dynamicStyles.container]}>
@@ -328,7 +631,11 @@ export default function UserProfileScreen() {
             <View style={styles.profileImageWrapper}>
               <View style={styles.profileImageContainer}>
                 <Image 
-                  source={{ uri: 'https://picsum.photos/200/200?random=profile' }}
+                  source={
+                    userData.profilePicture 
+                      ? { uri: userData.profilePicture }
+                      : require('../assets/images/User.png')
+                  }
                   style={styles.profileImage}
                 />
                 {userData.isPrivate && (
@@ -378,7 +685,7 @@ export default function UserProfileScreen() {
                   styles.followButton,
                   isFollowing && [styles.followingButton, dynamicStyles.followingButton]
                 ]}
-                onPress={() => setIsFollowing(!isFollowing)}
+                onPress={handleFollow}
               >
                 <Text style={[
                   styles.followButtonText,
@@ -393,9 +700,9 @@ export default function UserProfileScreen() {
                   dynamicStyles.subscribeButton,
                   isSubscribed && dynamicStyles.subscribedButton
                 ]}
-                onPress={() => {
+                onPress={async () => {
                   if (!isFollowing) {
-                    setIsFollowing(true);
+                    await handleFollow();
                   }
                   setIsSubscribed(!isSubscribed);
                 }}
@@ -774,6 +1081,26 @@ const styles = StyleSheet.create({
     color: '#666',
     textAlign: 'center',
   },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  loadingText: {
+    marginTop: 16,
+    fontSize: 16,
+  },
+  loadMoreButton: {
+    width: '100%',
+    padding: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loadMoreText: {
+    color: '#20D5EC',
+    fontSize: 14,
+    fontWeight: '600',
+  },
   // Full Screen Styles
   fullScreenContainer: {
     flex: 1,
@@ -784,6 +1111,14 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   fullScreenImage: {
+    width: '100%',
+    height: '100%',
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+  },
+  fullScreenVideo: {
     width: '100%',
     height: '100%',
     position: 'absolute',

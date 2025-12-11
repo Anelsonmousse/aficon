@@ -100,10 +100,22 @@ interface TokenRefreshResponse {
 }
 
 /**
- * Refresh the access token using the refresh token
- * @returns New access token or null if refresh fails
+ * Clear all user data from AsyncStorage
  */
-export const refreshAccessToken = async (): Promise<string | null> => {
+export const clearUserData = async (): Promise<void> => {
+  try {
+    await AsyncStorage.clear();
+    console.log('User data cleared due to token expiration');
+  } catch (error) {
+    console.error('Error clearing user data:', error);
+  }
+};
+
+/**
+ * Refresh the access token using the refresh token
+ * @returns New access token, 'UNAUTHORIZED' if refresh token is invalid (401), or null if refresh fails
+ */
+export const refreshAccessToken = async (): Promise<string | 'UNAUTHORIZED' | null> => {
   try {
     const refreshToken = await AsyncStorage.getItem('refreshToken');
     
@@ -118,6 +130,13 @@ export const refreshAccessToken = async (): Promise<string | null> => {
         'Authorization': `Bearer ${refreshToken}`,
       },
     });
+
+    // Check for 401 - invalid refresh token
+    if (response.status === 401) {
+      // Clear user data when refresh token is invalid
+      await clearUserData();
+      return 'UNAUTHORIZED';
+    }
 
     if (!response.ok) {
       return null;
@@ -151,8 +170,19 @@ export const refreshAccessToken = async (): Promise<string | null> => {
   }
 };
 
+// Callback for handling unauthorized (401) refresh token errors
+let onUnauthorizedCallback: (() => void) | null = null;
+
 /**
- * Enhanced fetch wrapper that automatically handles token refresh on 401 errors
+ * Set callback to be called when refresh token is invalid (401)
+ * @param callback - Function to call when unauthorized
+ */
+export const setOnUnauthorizedCallback = (callback: (() => void) | null) => {
+  onUnauthorizedCallback = callback;
+};
+
+/**
+ * Enhanced fetch wrapper that automatically handles token refresh on 403 errors
  * @param url - The URL to fetch
  * @param options - Fetch options (same as standard fetch)
  * @param retryCount - Internal counter to prevent infinite retry loops
@@ -183,20 +213,31 @@ export const fetchWithAuth = async (
   // Make the request
   let response = await fetch(url, fetchOptions);
   
-  // If we get a 401 (Unauthorized), try to refresh the token
-  if (response.status === 401 && retryCount < maxRetries) {
-    const newAccessToken = await refreshAccessToken();
+  // If we get a 403 (Forbidden), try to refresh the token
+  if (response.status === 403 && retryCount < maxRetries) {
+    const refreshResult = await refreshAccessToken();
     
-    if (newAccessToken) {
+    // Check if refresh token was invalid (401)
+    if (refreshResult === 'UNAUTHORIZED') {
+      // User data already cleared in refreshAccessToken
+      // Trigger callback if set (for navigation/UI updates)
+      if (onUnauthorizedCallback) {
+        onUnauthorizedCallback();
+      }
+      // Return the original 403 response
+      return response;
+    }
+    
+    if (refreshResult && refreshResult !== 'UNAUTHORIZED') {
       // Retry the original request with the new token
-      headers.set('Authorization', `Bearer ${newAccessToken}`);
+      headers.set('Authorization', `Bearer ${refreshResult}`);
       const retryOptions: RequestInit = {
         ...options,
         headers,
       };
       response = await fetch(url, retryOptions);
     } else {
-      // Token refresh failed, return the original 401 response
+      // Token refresh failed, return the original 403 response
       return response;
     }
   }

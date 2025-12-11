@@ -1,77 +1,66 @@
-import { buildApiUrl, buildStorageUrl, fetchWithAuth } from '@/constants/api';
+import { buildApiUrl, buildStorageUrl, convertGsUrlToHttps, fetchWithAuth, setOnUnauthorizedCallback } from '@/constants/api';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { FontAwesome, Ionicons, MaterialIcons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
-import { useRouter } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Dimensions, FlatList, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 const { width, height } = Dimensions.get('window');
 
-const profileVideos = [
-  {
-    id: '1',
-    thumbnail: 'https://picsum.photos/200/300?random=1',
-    views: '2.4M',
-    likes: '345K',
-    votes: '12K',
-    comments: '8.2K',
-    saves: '45K',
-    shares: '3.1K',
-  },
-  {
-    id: '2',
-    thumbnail: 'https://picsum.photos/200/300?random=2',
-    views: '1.8M',
-    likes: '287K',
-    votes: '9.5K',
-    comments: '6.8K',
-    saves: '38K',
-    shares: '2.4K',
-  },
-  {
-    id: '3',
-    thumbnail: 'https://picsum.photos/200/300?random=3',
-    views: '3.2M',
-    likes: '512K',
-    votes: '18K',
-    comments: '12.5K',
-    saves: '67K',
-    shares: '4.8K',
-  },
-  {
-    id: '4',
-    thumbnail: 'https://picsum.photos/200/300?random=4',
-    views: '1.2M',
-    likes: '198K',
-    votes: '7.2K',
-    comments: '4.9K',
-    saves: '29K',
-    shares: '1.8K',
-  },
-  {
-    id: '5',
-    thumbnail: 'https://picsum.photos/200/300?random=5',
-    views: '4.1M',
-    likes: '623K',
-    votes: '22K',
-    comments: '15.3K',
-    saves: '89K',
-    shares: '6.2K',
-  },
-  {
-    id: '6',
-    thumbnail: 'https://picsum.photos/200/300?random=6',
-    views: '2.9M',
-    likes: '421K',
-    votes: '15K',
-    comments: '10.7K',
-    saves: '56K',
-    shares: '4.1K',
-  },
-];
+interface PostUserInfo {
+  user_name: string;
+  first_name: string;
+  last_name: string;
+  profile_picture: string | null;
+}
+
+interface PostCategoryInfo {
+  id: number;
+  name: string;
+}
+
+interface Post {
+  id: number;
+  description: string;
+  category_id: number;
+  user_id: number;
+  comments: number;
+  likes: number;
+  saves: number;
+  votes: number;
+  liked: boolean;
+  saved: boolean;
+  voted: boolean;
+  followed: boolean;
+  media_type: string;
+  source_media: string;
+  hls_media: string | null;
+  thumbnail: string;
+  user_info: PostUserInfo;
+  category_info: PostCategoryInfo;
+  created_at: string;
+  updated_at: string;
+}
+
+interface PostsResponse {
+  data: Post[];
+  total_count: number;
+}
+
+interface VideoItem {
+  id: string;
+  thumbnail: string;
+  videoUrl: string;
+  views: string;
+  likes: string;
+  votes: string;
+  comments: string;
+  saves: string;
+  shares: string;
+}
 
 const tabs = [
   { id: 'Videos', icon: 'grid-outline', activeIcon: 'grid' },
@@ -116,6 +105,7 @@ export default function ProfileScreen() {
     isPrivate: false,
   });
   const [isLoadingUser, setIsLoadingUser] = useState(true);
+  const isFirstLoad = useRef(true);
   const [showMenuModal, setShowMenuModal] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [showImageModal, setShowImageModal] = useState(false);
@@ -123,6 +113,10 @@ export default function ProfileScreen() {
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [isDeletingImage, setIsDeletingImage] = useState(false);
   const fullScreenFlatListRef = useRef<FlatList>(null);
+  const [profileVideos, setProfileVideos] = useState<VideoItem[]>([]);
+  const [isLoadingPosts, setIsLoadingPosts] = useState(false);
+  const [postsOffset, setPostsOffset] = useState(0);
+  const [hasMorePosts, setHasMorePosts] = useState(true);
 
   const openFullScreen = (index: number) => {
     setFullScreenIndex(index);
@@ -141,6 +135,20 @@ export default function ProfileScreen() {
   const fullScreenViewabilityConfig = useMemo(() => ({
     itemVisiblePercentThreshold: 50
   }), []);
+
+  // Handle unauthorized (401) refresh token - navigate to login
+  useEffect(() => {
+    setOnUnauthorizedCallback(() => {
+      // Clear user data and navigate to login page
+      console.log('User unauthorized, navigating to login');
+      router.replace('/auth/sign_in');
+    });
+
+    // Cleanup on unmount
+    return () => {
+      setOnUnauthorizedCallback(null);
+    };
+  }, [router]);
 
   // Fetch user data from API
   useEffect(() => {
@@ -216,11 +224,180 @@ export default function ProfileScreen() {
         console.error('Error fetching user data:', error);
       } finally {
         setIsLoadingUser(false);
+        isFirstLoad.current = false;
       }
     };
 
     fetchUserData();
   }, []);
+
+  // Refresh user data quietly when screen comes into focus (after first load)
+  useFocusEffect(
+    useCallback(() => {
+      // Skip on first load - that's handled by useEffect above
+      if (isFirstLoad.current) {
+        return;
+      }
+
+      // Silently refresh user data without showing loading
+      const refreshUserDataQuietly = async () => {
+        try {
+          const accessToken = await AsyncStorage.getItem('accessToken');
+          
+          if (!accessToken) {
+            return;
+          }
+
+          const response = await fetchWithAuth(buildApiUrl('/user/me/'), {
+            method: 'GET',
+            headers: {
+              'accept': 'application/json',
+            },
+          });
+
+          const data = await response.json();
+
+          if (response.ok) {
+            // Check if user_name is null - if so, navigate to birthday to complete profile
+            if (!data.user_name || data.user_name === null) {
+              router.replace('/auth/birthday');
+              return;
+            }
+
+            const displayName = data.first_name && data.last_name 
+              ? `${data.first_name} ${data.last_name}`.trim()
+              : data.first_name || data.last_name || 'User';
+            
+            const profilePictureUrl = data.profile_picture 
+              ? buildStorageUrl(data.profile_picture)
+              : undefined;
+            
+            // Format numbers for display (convert to string with K/M suffix if needed)
+            const formatNumber = (num: number): string => {
+              if (num >= 1000000) {
+                return `${(num / 1000000).toFixed(1)}M`;
+              } else if (num >= 1000) {
+                return `${(num / 1000).toFixed(1)}K`;
+              }
+              return num.toString();
+            };
+
+            setUserData(prevData => ({
+              ...prevData,
+              username: data.user_name || '',
+              displayName: displayName,
+              profilePicture: profilePictureUrl,
+              followers: formatNumber(data.followers || 0),
+              following: formatNumber(data.following || 0),
+              likes: formatNumber(data.likes || 0),
+              videos: data.videos || 0,
+            }));
+          }
+        } catch (error) {
+          // Silently handle errors - don't show loading or errors
+        }
+      };
+
+      refreshUserDataQuietly();
+      // Also refresh posts quietly
+      refreshPostsQuietly();
+    }, [router])
+  );
+
+  // Fetch user posts
+  const fetchUserPosts = async (offset: number = 0, append: boolean = false, showLoading: boolean = false) => {
+    try {
+      if (showLoading) {
+        setIsLoadingPosts(true);
+      }
+      
+      const token = await AsyncStorage.getItem('accessToken');
+      if (!token) {
+        return;
+      }
+
+      const userId = userData.id;
+      if (!userId) {
+        return;
+      }
+
+      const url = `${buildApiUrl(`api/activites/posts/users/${userId}/`)}?limit=10&offset=${offset}`;
+      
+      const response = await fetchWithAuth(url, {
+        method: 'GET',
+        headers: {
+          'accept': 'application/json',
+        },
+      });
+
+      if (response.ok) {
+        const data: PostsResponse = await response.json();
+        
+        if (data.data && data.data.length > 0) {
+          const formatNumber = (num: number): string => {
+            if (num >= 1000000) {
+              return `${(num / 1000000).toFixed(1)}M`;
+            } else if (num >= 1000) {
+              return `${(num / 1000).toFixed(1)}K`;
+            }
+            return num.toString();
+          };
+
+          const mappedVideos: VideoItem[] = data.data.map((post) => {
+            // Build thumbnail URL - convert gs:// to https if needed
+            // Example: "hls-media/66f09ff9a9ac4a358bde04d7f53b6b85/thumbnail.jpeg"
+            const thumbnailUrl = post.thumbnail 
+              ? convertGsUrlToHttps(buildStorageUrl(post.thumbnail))
+              : '';
+            const videoUrl = post.hls_media 
+              ? convertGsUrlToHttps(buildStorageUrl(post.hls_media))
+              : buildStorageUrl(post.source_media);
+            
+            return {
+              id: post.id.toString(),
+              thumbnail: thumbnailUrl,
+              videoUrl: videoUrl,
+              views: formatNumber(0), // Views not in API response
+              likes: formatNumber(post.likes),
+              votes: formatNumber(post.votes),
+              comments: formatNumber(post.comments),
+              saves: formatNumber(post.saves),
+              shares: formatNumber(0), // Shares not in API response
+            };
+          });
+
+          if (append) {
+            setProfileVideos(prev => [...prev, ...mappedVideos]);
+          } else {
+            setProfileVideos(mappedVideos);
+          }
+
+          setPostsOffset(offset + mappedVideos.length);
+          setHasMorePosts(mappedVideos.length === 10);
+        } else {
+          setHasMorePosts(false);
+        }
+      }
+    } catch (error) {
+      console.error('Error fetching user posts:', error);
+    } finally {
+      if (showLoading) {
+        setIsLoadingPosts(false);
+      }
+    }
+  };
+
+  // Quietly refresh posts without showing loader
+  const refreshPostsQuietly = async () => {
+    await fetchUserPosts(0, false, false);
+  };
+
+  // Load more posts when scrolling
+  const loadMorePosts = () => {
+    if (hasMorePosts && !isLoadingPosts) {
+      fetchUserPosts(postsOffset, true, true);
+    }
+  };
 
   // Function to refresh user data after image upload/delete
   const refreshUserData = async () => {
@@ -501,32 +678,66 @@ export default function ProfileScreen() {
     logoutCancelText: { color: isDark ? '#fff' : '#000' },
   };
 
-  const renderVideoGrid = () => (
-    <View style={styles.videoGrid}>
-      {profileVideos.map((video, index) => (
-        <Pressable 
-          key={video.id} 
-          style={styles.videoItem}
-          onPress={() => openFullScreen(index)}
-        >
-          <Image 
-            source={{ uri: video.thumbnail }} 
-            style={styles.videoThumbnail}
-          />
-          <View style={styles.videoOverlay}>
-            <View style={styles.videoStats}>
-              <Ionicons name="play" size={12} color="#fff" />
-              <Text style={styles.videoStatText}>{video.views}</Text>
+  const renderVideoGrid = () => {
+    if (isLoadingPosts && profileVideos.length === 0) {
+      return (
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color="#20D5EC" />
+        </View>
+      );
+    }
+
+    if (profileVideos.length === 0) {
+      return (
+        <View style={styles.emptyState}>
+          <Ionicons name="videocam-outline" size={64} color={isDark ? '#666' : '#666'} />
+          <Text style={[styles.emptyStateTitle, dynamicStyles.emptyStateTitle]}>No videos yet</Text>
+          <Text style={[styles.emptyStateText, dynamicStyles.emptyStateText]}>Videos will appear here</Text>
+        </View>
+      );
+    }
+
+    return (
+      <View style={styles.videoGrid}>
+        {profileVideos.map((video, index) => (
+          <Pressable 
+            key={video.id} 
+            style={styles.videoItem}
+            onPress={() => openFullScreen(index)}
+          >
+            <Image 
+              source={{ uri: video.thumbnail }} 
+              style={styles.videoThumbnail}
+              resizeMode="cover"
+              onError={(error) => {
+                console.log('Image load error for video', video.id, ':', error.nativeEvent.error);
+                console.log('Thumbnail URL:', video.thumbnail);
+              }}
+            />
+            <View style={styles.videoOverlay}>
+              <View style={styles.videoStats}>
+                <Ionicons name="play" size={12} color="#fff" />
+                <Text style={styles.videoStatText}>{video.views}</Text>
+              </View>
+              <View style={styles.videoStats}>
+                <Ionicons name="heart" size={12} color="#fff" />
+                <Text style={styles.videoStatText}>{video.likes}</Text>
+              </View>
             </View>
-            <View style={styles.videoStats}>
-              <Ionicons name="heart" size={12} color="#fff" />
-              <Text style={styles.videoStatText}>{video.likes}</Text>
-            </View>
-          </View>
-        </Pressable>
-      ))}
-    </View>
-  );
+          </Pressable>
+        ))}
+        {hasMorePosts && (
+          <Pressable style={styles.loadMoreButton} onPress={loadMorePosts}>
+            {isLoadingPosts ? (
+              <ActivityIndicator size="small" color="#20D5EC" />
+            ) : (
+              <Text style={styles.loadMoreText}>Load More</Text>
+            )}
+          </Pressable>
+        )}
+      </View>
+    );
+  };
 
   const renderFullScreenItem = ({ item, index }: { item: typeof profileVideos[0], index: number }) => {
     const bottomStatsHeight = 60; // Approximate height of bottom stats
@@ -1220,6 +1431,23 @@ const styles = StyleSheet.create({
     fontSize: Platform.OS === 'android' ? 12 : 14,
     color: '#666',
     textAlign: 'center',
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: 80,
+  },
+  loadMoreButton: {
+    width: '100%',
+    padding: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loadMoreText: {
+    color: '#20D5EC',
+    fontSize: 14,
+    fontWeight: '600',
   },
   fullScreenContainer: {
     flex: 1,

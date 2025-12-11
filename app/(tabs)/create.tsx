@@ -1066,15 +1066,144 @@ export default function CreateScreen() {
     resetVideoEditingState();
   };
 
-  const handleUseVideo = () => {
+  const [isTrimming, setIsTrimming] = useState(false);
+
+  const handleUseVideo = async () => {
     if (capturedVideo) {
-      // Navigate to upload screen with video URI
-      router.push({
-        pathname: '/upload',
-        params: { videoUri: capturedVideo },
-      });
+      // Check if video needs to be trimmed
+      const needsTrimming = trimStart > 0 || (trimEnd > 0 && trimEnd < videoDuration);
+      
+      if (needsTrimming && trimEnd > trimStart) {
+        try {
+          setIsTrimming(true);
+          
+          // Trim the video using FFmpeg
+          const trimmedVideoUri = await trimVideo(capturedVideo, trimStart, trimEnd);
+          
+          setIsTrimming(false);
+          
+          // Navigate to upload screen with trimmed video URI (no trim parameters needed)
+          router.push({
+            pathname: '/upload',
+            params: { 
+              videoUri: trimmedVideoUri,
+            },
+          });
+        } catch (error: any) {
+          console.error('Error trimming video:', error);
+          setIsTrimming(false);
+          
+          const errorMessage = error?.message || 'Failed to trim video';
+          const isFFmpegError = errorMessage.includes('FFmpeg') || 
+                                errorMessage.includes('development build') ||
+                                errorMessage.includes('native module');
+          
+          Alert.alert(
+            isFFmpegError ? 'Trimming Not Available' : 'Error',
+            isFFmpegError
+              ? 'Video trimming requires a development build with FFmpeg support. FFmpeg is not available in Expo Go. The full video will be uploaded instead.'
+              : 'Failed to trim video. The full video will be uploaded instead.',
+            [
+              {
+                text: 'Upload Full Video',
+                onPress: () => {
+                  router.push({
+                    pathname: '/upload',
+                    params: { videoUri: capturedVideo },
+                  });
+                  setCapturedVideo(null);
+                  resetVideoEditingState();
+                },
+              },
+              { text: 'Cancel', style: 'cancel' },
+            ]
+          );
+          return;
+        }
+      } else {
+        // No trimming needed, use original video
+        router.push({
+          pathname: '/upload',
+          params: { videoUri: capturedVideo },
+        });
+      }
+      
       setCapturedVideo(null);
       resetVideoEditingState();
+    }
+  };
+
+  // Function to trim video using FFmpeg
+  // Note: FFmpeg requires a development build (not available in Expo Go)
+  const trimVideo = async (videoUri: string, startTime: number, endTime: number): Promise<string> => {
+    // Check if FFmpeg is available before trying to use it
+    let RNFFmpeg: any = null;
+    
+    try {
+      // Try to require FFmpeg module - this will fail in Expo Go with native module error
+      RNFFmpeg = require('react-native-ffmpeg');
+    } catch (e: any) {
+      // Module doesn't exist or native module error - this is expected in Expo Go
+      const errorMsg = e?.message || String(e) || 'Unknown error';
+      console.log('FFmpeg require error:', errorMsg);
+      
+      if (errorMsg.includes('native module') || 
+          errorMsg.includes('doesn\'t exist') || 
+          errorMsg.includes('Invariant Violation')) {
+        throw new Error(
+          'FFmpeg not available. Video trimming requires a development build with react-native-ffmpeg installed. ' +
+          'FFmpeg is not available in Expo Go. The full video will be uploaded instead.'
+        );
+      }
+      throw new Error(
+        'FFmpeg module not found. Video trimming requires a development build. ' +
+        'The full video will be uploaded instead.'
+      );
+    }
+    
+    // Check if FFmpeg methods are available (might fail in Expo Go even if module exists)
+    if (!RNFFmpeg || typeof RNFFmpeg.executeAsync !== 'function') {
+      throw new Error(
+        'FFmpeg is not properly configured. Video trimming requires a development build. ' +
+        'The full video will be uploaded instead.'
+      );
+    }
+    
+    try {
+      // Calculate duration
+      const duration = endTime - startTime;
+      
+      // Create output path for trimmed video
+      const trimmedVideoPath = `${FileSystem.cacheDirectory}trimmed_${Date.now()}.mp4`;
+      
+      // Build FFmpeg command to trim video
+      // -ss: start time, -t: duration, -i: input, -c copy: copy codecs (fast), -avoid_negative_ts make_zero: fix timestamps
+      const command = `-ss ${startTime} -i "${videoUri}" -t ${duration} -c copy -avoid_negative_ts make_zero "${trimmedVideoPath}"`;
+      
+      console.log('Trimming video with command:', command);
+      
+      // Execute FFmpeg command
+      const returnCode = await RNFFmpeg.executeAsync(command);
+      
+      if (returnCode === 0) {
+        console.log('Video trimmed successfully:', trimmedVideoPath);
+        return trimmedVideoPath;
+      } else {
+        throw new Error(`FFmpeg returned code ${returnCode}`);
+      }
+    } catch (error: any) {
+      console.error('Video trimming error:', error);
+      // Re-throw the error with context
+      if (error.message && (error.message.includes('development build') || 
+                            error.message.includes('not available') || 
+                            error.message.includes('FFmpeg') ||
+                            error.message.includes('native module'))) {
+        throw error;
+      }
+      throw new Error(
+        'Failed to trim video. ' + (error.message || 'Unknown error') + 
+        ' The full video will be uploaded instead.'
+      );
     }
   };
 
@@ -1258,9 +1387,24 @@ export default function CreateScreen() {
         </View>
       </Modal>
 
+      {/* Trimming Loading Modal */}
+      <Modal
+        visible={isTrimming}
+        transparent={true}
+        animationType="fade"
+      >
+        <View style={styles.trimmingModalContainer}>
+          <View style={styles.trimmingModalContent}>
+            <ActivityIndicator size="large" color="#20D5EC" />
+            <Text style={styles.trimmingModalText}>Trimming video...</Text>
+            <Text style={styles.trimmingModalSubtext}>This may take a moment</Text>
+          </View>
+        </View>
+      </Modal>
+
       {/* Video Editor Modal */}
       <Modal
-        visible={capturedVideo !== null}
+        visible={capturedVideo !== null && !isTrimming}
         transparent={false}
         animationType="slide"
         onRequestClose={handleRetakeVideo}
@@ -1771,5 +1915,29 @@ const styles = StyleSheet.create({
   },
   filterNameActive: {
     color: '#20D5EC',
+  },
+  trimmingModalContainer: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.8)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  trimmingModalContent: {
+    backgroundColor: '#1a1a1a',
+    borderRadius: 20,
+    padding: 30,
+    alignItems: 'center',
+    width: '80%',
+  },
+  trimmingModalText: {
+    color: '#fff',
+    fontSize: 18,
+    fontWeight: '600',
+    marginTop: 20,
+  },
+  trimmingModalSubtext: {
+    color: '#999',
+    fontSize: 14,
+    marginTop: 8,
   },
 });
