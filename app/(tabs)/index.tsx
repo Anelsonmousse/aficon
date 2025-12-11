@@ -125,6 +125,95 @@ const parseFormattedNumber = (formatted: string): number => {
   return parseInt(formatted) || 0;
 };
 
+const rewriteHlsManifestForOffline = async (
+  videoId: string,
+  originalManifestUri: string
+): Promise<string | null> => {
+  try {
+    // Read the cached manifest
+    const manifestContent = await FileSystem.readAsStringAsync(originalManifestUri);
+    const lines = manifestContent.split('\n');
+    const rewrittenLines: string[] = [];
+    
+    for (const line of lines) {
+      const trimmedLine = line.trim();
+      
+      // If it's a segment file (ends with .ts or .m4s and not a comment)
+      if (trimmedLine && !trimmedLine.startsWith('#') && 
+          (trimmedLine.endsWith('.ts') || trimmedLine.endsWith('.m4s'))) {
+        
+        // Extract just the filename
+        const segmentFileName = trimmedLine.substring(trimmedLine.lastIndexOf('/') + 1);
+        
+        // Check if this segment exists locally
+        const localSegmentUri = `${FileSystem.cacheDirectory}hls_${videoId}_${segmentFileName}`;
+        const segmentInfo = await FileSystem.getInfoAsync(localSegmentUri);
+        
+        if (segmentInfo.exists) {
+          // Replace with local file path
+          rewrittenLines.push(localSegmentUri);
+        } else {
+          // Segment not cached, can't play offline
+          console.log(`Missing segment for offline playback: ${segmentFileName}`);
+          return null;
+        }
+      } else {
+        // Keep other lines as-is (metadata, comments, etc.)
+        rewrittenLines.push(line);
+      }
+    }
+    
+    // Write the rewritten manifest to a new file
+    const offlineManifestUri = `${FileSystem.cacheDirectory}${videoId}_offline.m3u8`;
+    await FileSystem.writeAsStringAsync(offlineManifestUri, rewrittenLines.join('\n'));
+    
+    return offlineManifestUri;
+  } catch (error) {
+    console.error('Error rewriting HLS manifest for offline:', error);
+    return null;
+  }
+};
+
+/**
+ * Check if a video is fully cached and ready for offline playback
+ */
+const isVideoFullyCached = async (videoId: string): Promise<boolean> => {
+  try {
+    // Check if manifest exists
+    const manifestUri = `${FileSystem.cacheDirectory}${videoId}.m3u8`;
+    const manifestInfo = await FileSystem.getInfoAsync(manifestUri);
+    
+    if (!manifestInfo.exists) {
+      return false;
+    }
+    
+    // Read manifest and check all segments
+    const manifestContent = await FileSystem.readAsStringAsync(manifestUri);
+    const lines = manifestContent.split('\n');
+    
+    for (const line of lines) {
+      const trimmedLine = line.trim();
+      
+      // Check if it's a segment file
+      if (trimmedLine && !trimmedLine.startsWith('#') && 
+          (trimmedLine.endsWith('.ts') || trimmedLine.endsWith('.m4s'))) {
+        
+        const segmentFileName = trimmedLine.substring(trimmedLine.lastIndexOf('/') + 1);
+        const localSegmentUri = `${FileSystem.cacheDirectory}hls_${videoId}_${segmentFileName}`;
+        const segmentInfo = await FileSystem.getInfoAsync(localSegmentUri);
+        
+        if (!segmentInfo.exists) {
+          return false; // Missing segment
+        }
+      }
+    }
+    
+    return true; // All segments cached
+  } catch (error) {
+    return false;
+  }
+};
+
 export default function HomeScreen() {
   const [currentVideoIndex, setCurrentVideoIndex] = useState(0);
   const flatListRef = useRef<FlatList>(null);
@@ -359,21 +448,127 @@ export default function HomeScreen() {
   const navBarHeight = Platform.OS === 'ios' ? 40 + insets.bottom : 20 + insets.bottom;
 
   // Manage sliding window cache: 2 videos behind, current, 2 videos ahead
+  // useEffect(() => {
+  //   if (videoData.length === 0) return;
+
+  //   const CACHE_WINDOW_BEHIND = 2;
+  //   const CACHE_WINDOW_AHEAD = 2;
+  //   const currentIndex = currentVideoIndex;
+    
+  //   // Calculate the range of videos to keep cached
+  //   const minIndex = Math.max(0, currentIndex - CACHE_WINDOW_BEHIND);
+  //   const maxIndex = Math.min(videoData.length - 1, currentIndex + CACHE_WINDOW_AHEAD);
+    
+  //   // Get all video IDs that should be cached
+  //   const videosToCache = new Set<string>();
+  //   for (let i = minIndex; i <= maxIndex; i++) {
+  //     videosToCache.add(videoData[i].id);
+  //   }
+    
+  //   // Clean up videos outside the cache window
+  //   const cleanupCache = async () => {
+  //     const allCachedIds = new Set([
+  //       ...Object.keys(cachedVideos),
+  //       ...Object.keys(preloadedVideos)
+  //     ]);
+      
+  //     for (const videoId of allCachedIds) {
+  //       if (!videosToCache.has(videoId)) {
+  //         // Remove from state
+  //         setCachedVideos(prev => {
+  //           const newCache = { ...prev };
+  //           delete newCache[videoId];
+  //           return newCache;
+  //         });
+  //         setPreloadedVideos(prev => {
+  //           const newPreload = { ...prev };
+  //           delete newPreload[videoId];
+  //           return newPreload;
+  //         });
+          
+  //         // Delete file from cache
+  //         try {
+  //           const fileName = `${videoId}.mp4`;
+  //           const fileUri = `${FileSystem.cacheDirectory}${fileName}`;
+  //           const fileInfo = await FileSystem.getInfoAsync(fileUri);
+  //           if (fileInfo.exists) {
+  //             await FileSystem.deleteAsync(fileUri, { idempotent: true });
+  //           }
+            
+  //           // Also clean up HLS manifest cache if exists
+  //           const manifestUri = `${FileSystem.cacheDirectory}${videoId}.m3u8`;
+  //           const manifestInfo = await FileSystem.getInfoAsync(manifestUri);
+  //           if (manifestInfo.exists) {
+  //             await FileSystem.deleteAsync(manifestUri, { idempotent: true });
+  //           }
+            
+  //           // Clean up HLS segment files (files starting with hls_${videoId}_)
+  //           try {
+  //             const cacheDir = FileSystem.cacheDirectory;
+  //             if (cacheDir) {
+  //               const files = await FileSystem.readDirectoryAsync(cacheDir);
+  //               for (const file of files) {
+  //                 if (file.startsWith(`hls_${videoId}_`)) {
+  //                   await FileSystem.deleteAsync(`${cacheDir}${file}`, { idempotent: true });
+  //                 }
+  //               }
+  //             }
+  //           } catch (segmentError) {
+  //             // Ignore errors when cleaning segments
+  //             console.log(`Error cleaning HLS segments for ${videoId}:`, segmentError);
+  //           }
+  //         } catch (error) {
+  //           console.error(`Error cleaning up cache for video ${videoId}:`, error);
+  //         }
+  //       }
+  //     }
+  //   };
+    
+  //   cleanupCache();
+    
+  //   // Preload videos in the cache window that aren't already cached
+  //   // TikTok-style: Cache MP4 for better quality and offline playback
+  //   for (let i = minIndex; i <= maxIndex; i++) {
+  //     const video = videoData[i];
+  //     if (!video) continue; // Skip if video is missing
+      
+  //     const isAlreadyPreloading = preloadingRef.current.has(video.id);
+  //     const isAlreadyCached = cachedVideos[video.id] || preloadedVideos[video.id];
+      
+  //     // TikTok-style: Always cache MP4 if available (better quality, works offline)
+  //     // HLS is used for immediate playback, MP4 is cached in background
+  //     if (video.mp4Url && !isAlreadyPreloading && !isAlreadyCached) {
+  //       preloadingRef.current.add(video.id);
+  //       preloadVideo(video);
+  //     } else if (video.hlsUrl && !isAlreadyCached && !isAlreadyPreloading) {
+  //       // Also cache HLS manifest for faster HLS playback
+  //       preloadingRef.current.add(video.id);
+  //       preloadHlsManifest(video);
+  //     }
+  //   }
+  // }, [currentVideoIndex, videoData, cachedVideos, preloadedVideos]);
+// Manage sliding window cache: 2 videos behind, current, 3 videos ahead
+  // Cache videos in their display order for better offline experience
   useEffect(() => {
     if (videoData.length === 0) return;
 
     const CACHE_WINDOW_BEHIND = 2;
-    const CACHE_WINDOW_AHEAD = 2;
+    const CACHE_WINDOW_AHEAD = 3; // Cache more ahead for smoother scrolling
     const currentIndex = currentVideoIndex;
     
     // Calculate the range of videos to keep cached
     const minIndex = Math.max(0, currentIndex - CACHE_WINDOW_BEHIND);
     const maxIndex = Math.min(videoData.length - 1, currentIndex + CACHE_WINDOW_AHEAD);
     
-    // Get all video IDs that should be cached
+    // Get all video IDs that should be cached (in order)
     const videosToCache = new Set<string>();
+    const orderedVideosToCache: VideoItem[] = [];
+    
     for (let i = minIndex; i <= maxIndex; i++) {
-      videosToCache.add(videoData[i].id);
+      if (videoData[i]) {
+        videosToCache.add(videoData[i].id);
+        orderedVideosToCache.push(videoData[i]);
+      }
     }
     
     // Clean up videos outside the cache window
@@ -437,29 +632,247 @@ export default function HomeScreen() {
     
     cleanupCache();
     
-    // Preload videos in the cache window that aren't already cached
-    // TikTok-style: Cache MP4 for better quality and offline playback
-    for (let i = minIndex; i <= maxIndex; i++) {
-      const video = videoData[i];
-      if (!video) continue; // Skip if video is missing
-      
+    // Priority: Current video > Next video > Previous video > Rest
+    const prioritizedVideos: VideoItem[] = [];
+    
+    // 1. Current video (highest priority)
+    if (videoData[currentIndex]) {
+      prioritizedVideos.push(videoData[currentIndex]);
+    }
+    
+    for (let i = currentIndex + 1; i <= maxIndex; i++) {
+      if (videoData[i]) {
+        prioritizedVideos.push(videoData[i]);
+      }
+    }
+    
+    for (let i = currentIndex - 1; i >= minIndex; i--) {
+      if (videoData[i]) {
+        prioritizedVideos.push(videoData[i]);
+      }
+    }
+    
+    prioritizedVideos.forEach((video, index) => {
       const isAlreadyPreloading = preloadingRef.current.has(video.id);
       const isAlreadyCached = cachedVideos[video.id] || preloadedVideos[video.id];
       
-      // TikTok-style: Always cache MP4 if available (better quality, works offline)
-      // HLS is used for immediate playback, MP4 is cached in background
-      if (video.mp4Url && !isAlreadyPreloading && !isAlreadyCached) {
-        preloadingRef.current.add(video.id);
-        preloadVideo(video);
-      } else if (video.hlsUrl && !isAlreadyCached && !isAlreadyPreloading) {
-        // Also cache HLS manifest for faster HLS playback
-        preloadingRef.current.add(video.id);
-        preloadHlsManifest(video);
+      if (isAlreadyPreloading || isAlreadyCached) {
+        return; 
       }
-    }
+      
+      // TikTok-style: Always cache MP4 if available (better quality, works offline)
+      if (video.mp4Url) {
+        preloadingRef.current.add(video.id);
+        // Add slight delay for non-priority videos to prevent network congestion
+        if (index > 2) {
+          setTimeout(() => preloadVideo(video), index * 200);
+        } else {
+          preloadVideo(video);
+        }
+      } else if (video.hlsUrl) {
+        preloadingRef.current.add(video.id);
+        if (index > 2) {
+          setTimeout(() => preloadHlsManifest(video), index * 200);
+        } else {
+          preloadHlsManifest(video);
+        }
+      }
+    });
   }, [currentVideoIndex, videoData, cachedVideos, preloadedVideos]);
+  // const preloadVideo = async (video: VideoItem) => {
+  //   try {
+  //     // TikTok-style: Cache MP4 (not HLS) for better quality and offline playback
+  //     if (!video.mp4Url || !video.mp4Url.trim()) {
+  //       preloadingRef.current.delete(video.id);
+  //       return;
+  //     }
 
-  const preloadVideo = async (video: VideoItem) => {
+  //     const fileName = `${video.id}.mp4`;
+  //     const fileUri = `${FileSystem.cacheDirectory}${fileName}`;
+      
+  //     const fileInfo = await FileSystem.getInfoAsync(fileUri);
+  //     if (fileInfo.exists) {
+  //       setPreloadedVideos(prev => ({ ...prev, [video.id]: fileUri }));
+  //       setCachedVideos(prev => ({ ...prev, [video.id]: fileUri }));
+  //       preloadingRef.current.delete(video.id);
+  //       return;
+  //     }
+
+  //     // Convert gs:// URLs to HTTPS for downloading
+  //     const mp4Url = convertGsUrlToHttps(video.mp4Url);
+      
+  //     // Validate URL before downloading
+  //     if (!mp4Url || !mp4Url.startsWith('http')) {
+  //       preloadingRef.current.delete(video.id);
+  //       return;
+  //     }
+
+  //     const downloadResumable = FileSystem.createDownloadResumable(
+  //       mp4Url,
+  //       fileUri,
+  //       {},
+  //       (progress) => {
+  //         const percent = progress.totalBytesWritten / progress.totalBytesExpectedToWrite;
+  //         setDownloadProgress(prev => {
+  //           const prevPercent = prev[video.id];
+  //           if (!prevPercent || Math.abs(prevPercent - percent) > 0.05) {
+  //             return { ...prev, [video.id]: percent };
+  //           }
+  //           return prev;
+  //         });
+  //       }
+  //     );
+
+  //     const result = await downloadResumable.downloadAsync();
+  //     if (result) {
+  //       setPreloadedVideos(prev => ({ ...prev, [video.id]: result.uri }));
+  //       setCachedVideos(prev => ({ ...prev, [video.id]: result.uri }));
+  //       setDownloadProgress(prev => {
+  //         const newProgress = { ...prev };
+  //         delete newProgress[video.id];
+  //         return newProgress;
+  //       });
+  //     }
+  //     preloadingRef.current.delete(video.id);
+  //   } catch (error: any) {
+  //     // Only log errors that aren't network/404 errors (expected when videos aren't loaded yet)
+  //     if (error?.message && !error.message.includes('404') && !error.message.includes('Network')) {
+  //       console.error(`Error preloading video ${video.id}:`, error);
+  //     }
+  //     preloadingRef.current.delete(video.id);
+  //   }
+  // };
+
+  // Preload HLS manifest and initial segments
+  // const preloadHlsManifest = async (video: VideoItem) => {
+  //   try {
+  //     // Validate video URL - use hlsUrl if available
+  //     const hlsVideoUrl = video.hlsUrl || video.videoUrl;
+  //     if (!hlsVideoUrl || !hlsVideoUrl.trim()) {
+  //       preloadingRef.current.delete(video.id);
+  //       return;
+  //     }
+
+  //     const manifestFileName = `${video.id}.m3u8`;
+  //     const manifestUri = `${FileSystem.cacheDirectory}${manifestFileName}`;
+      
+  //     // Check if manifest is already cached
+  //     const manifestInfo = await FileSystem.getInfoAsync(manifestUri);
+  //     if (manifestInfo.exists) {
+  //       // Mark as cached with LOCAL manifest path
+  //       setPreloadedVideos(prev => ({ ...prev, [video.id]: manifestUri }));
+  //       setCachedVideos(prev => ({ ...prev, [video.id]: manifestUri }));
+  //       preloadingRef.current.delete(video.id);
+  //       return;
+  //     }
+
+  //     // Convert gs:// URLs to HTTPS
+  //     const hlsUrl = convertGsUrlToHttps(hlsVideoUrl);
+      
+  //     // Validate URL before fetching
+  //     if (!hlsUrl || !hlsUrl.startsWith('http')) {
+  //       preloadingRef.current.delete(video.id);
+  //       return;
+  //     }
+      
+  //     // Download the manifest file
+  //     const manifestResponse = await fetch(hlsUrl);
+  //     if (!manifestResponse.ok) {
+  //       // Handle 404 gracefully - video might not be available yet
+  //       if (manifestResponse.status === 404) {
+  //         // Silently skip - video doesn't exist or isn't ready yet
+  //         preloadingRef.current.delete(video.id);
+  //         return;
+  //       }
+  //       throw new Error(`Failed to fetch HLS manifest: ${manifestResponse.status}`);
+  //     }
+      
+  //     const manifestContent = await manifestResponse.text();
+      
+  //     // Save manifest to cache
+  //     await FileSystem.writeAsStringAsync(manifestUri, manifestContent);
+      
+  //     // Parse manifest to find segment URLs
+  //     const segmentUrls: string[] = [];
+  //     const lines = manifestContent.split('\n');
+  //     const baseUrl = hlsUrl.substring(0, hlsUrl.lastIndexOf('/') + 1);
+      
+  //     for (let i = 0; i < lines.length; i++) {
+  //       const line = lines[i].trim();
+  //       // Look for segment files (not starting with # and ending with .ts or .m4s)
+  //       if (line && !line.startsWith('#') && (line.endsWith('.ts') || line.endsWith('.m4s'))) {
+  //         // Resolve relative URLs
+  //         const segmentUrl = line.startsWith('http') ? line : `${baseUrl}${line}`;
+  //         segmentUrls.push(segmentUrl);
+  //       }
+  //     }
+      
+  //     // Prefetch first 15 segments (larger initial buffer) for smooth playback start
+  //     // This prevents the small pause at the beginning by having more content ready
+  //     const segmentsToPrefetch = segmentUrls;
+      
+  //     // Download segments in parallel for faster caching
+  //     const downloadPromises = segmentsToPrefetch.map(async (segmentUrl, index) => {
+  //       try {
+  //         const segmentFileName = segmentUrl.substring(segmentUrl.lastIndexOf('/') + 1);
+  //         const segmentUri = `${FileSystem.cacheDirectory}hls_${video.id}_${segmentFileName}`;
+          
+  //         // Check if segment already cached
+  //         const segmentInfo = await FileSystem.getInfoAsync(segmentUri);
+  //         if (!segmentInfo.exists) {
+  //           // Download segment - prioritize first few segments
+  //           await FileSystem.createDownloadResumable(segmentUrl, segmentUri).downloadAsync();
+            
+  //           // Update progress
+  //           const progress = (index + 1) / segmentsToPrefetch.length;
+  //           setDownloadProgress(prev => {
+  //             const prevPercent = prev[`hls_${video.id}`];
+  //             if (!prevPercent || Math.abs(prevPercent - progress) > 0.05) {
+  //               return { ...prev, [`hls_${video.id}`]: progress };
+  //             }
+  //             return prev;
+  //           });
+  //         }
+  //       } catch (error) {
+  //         // Continue with other segments even if one fails
+  //         // Don't log errors for background downloads to reduce noise
+  //       }
+  //     });
+      
+  //     // Wait for ALL segments to complete
+  //     await Promise.all(downloadPromises);
+      
+  //     // Clear progress indicator
+  //     setDownloadProgress(prev => {
+  //       const newProgress = { ...prev };
+  //       delete newProgress[`hls_${video.id}`];
+  //       return newProgress;
+  //     });
+      
+  //     // Mark as cached with LOCAL manifest path
+  //     setPreloadedVideos(prev => ({ ...prev, [video.id]: manifestUri }));
+  //     setCachedVideos(prev => ({ ...prev, [video.id]: manifestUri }));
+  //     preloadingRef.current.delete(video.id);
+  //   } catch (error: any) {
+  //     // Only log errors that aren't 404s (expected when videos aren't loaded yet)
+  //     if (error?.message && !error.message.includes('404')) {
+  //       console.error(`Error preloading HLS manifest for video ${video.id}:`, error);
+  //     }
+  //     // Clear progress on error
+  //     setDownloadProgress(prev => {
+  //       const newProgress = { ...prev };
+  //       delete newProgress[`hls_${video.id}`];
+  //       return newProgress;
+  //     });
+  //     // Still mark as attempted so we don't retry immediately
+  //     preloadingRef.current.delete(video.id);
+  //   }
+  // };
+
+
+const preloadVideo = async (video: VideoItem, retryCount = 0) => {
+    const MAX_RETRIES = 2;
+    
     try {
       // TikTok-style: Cache MP4 (not HLS) for better quality and offline playback
       if (!video.mp4Url || !video.mp4Url.trim()) {
@@ -470,6 +883,7 @@ export default function HomeScreen() {
       const fileName = `${video.id}.mp4`;
       const fileUri = `${FileSystem.cacheDirectory}${fileName}`;
       
+      // Check if already cached
       const fileInfo = await FileSystem.getInfoAsync(fileUri);
       if (fileInfo.exists) {
         setPreloadedVideos(prev => ({ ...prev, [video.id]: fileUri }));
@@ -512,143 +926,151 @@ export default function HomeScreen() {
           delete newProgress[video.id];
           return newProgress;
         });
+        console.log(`✓ Successfully cached video ${video.id}`);
       }
       preloadingRef.current.delete(video.id);
     } catch (error: any) {
-      // Only log errors that aren't network/404 errors (expected when videos aren't loaded yet)
-      if (error?.message && !error.message.includes('404') && !error.message.includes('Network')) {
-        console.error(`Error preloading video ${video.id}:`, error);
-      }
-      preloadingRef.current.delete(video.id);
-    }
-  };
-
-  // Preload HLS manifest and initial segments
-  const preloadHlsManifest = async (video: VideoItem) => {
-    try {
-      // Validate video URL - use hlsUrl if available
-      const hlsVideoUrl = video.hlsUrl || video.videoUrl;
-      if (!hlsVideoUrl || !hlsVideoUrl.trim()) {
-        preloadingRef.current.delete(video.id);
-        return;
-      }
-
-      const manifestFileName = `${video.id}.m3u8`;
-      const manifestUri = `${FileSystem.cacheDirectory}${manifestFileName}`;
+      const isNetworkError = error?.message?.includes('Network') || 
+                            error?.message?.includes('No address associated with hostname') ||
+                            error?.message?.includes('Unable to resolve host');
       
-      // Check if manifest is already cached
-      const manifestInfo = await FileSystem.getInfoAsync(manifestUri);
-      if (manifestInfo.exists) {
-        // Mark as cached with LOCAL manifest path
-        setPreloadedVideos(prev => ({ ...prev, [video.id]: manifestUri }));
-        setCachedVideos(prev => ({ ...prev, [video.id]: manifestUri }));
-        preloadingRef.current.delete(video.id);
-        return;
-      }
-
-      // Convert gs:// URLs to HTTPS
-      const hlsUrl = convertGsUrlToHttps(hlsVideoUrl);
-      
-      // Validate URL before fetching
-      if (!hlsUrl || !hlsUrl.startsWith('http')) {
-        preloadingRef.current.delete(video.id);
-        return;
+      // Retry on network errors
+      if (isNetworkError && retryCount < MAX_RETRIES) {
+        console.log(`⚠ Retrying video ${video.id} (attempt ${retryCount + 1}/${MAX_RETRIES})`);
+        // Wait before retrying (exponential backoff)
+        await new Promise(resolve => setTimeout(resolve, Math.pow(2, retryCount) * 1000));
+        return preloadVideo(video, retryCount + 1);
       }
       
-      // Download the manifest file
-      const manifestResponse = await fetch(hlsUrl);
-      if (!manifestResponse.ok) {
-        // Handle 404 gracefully - video might not be available yet
-        if (manifestResponse.status === 404) {
-          // Silently skip - video doesn't exist or isn't ready yet
-          preloadingRef.current.delete(video.id);
-          return;
-        }
-        throw new Error(`Failed to fetch HLS manifest: ${manifestResponse.status}`);
+      // Only log non-network errors or final network error
+      if (!isNetworkError && !error?.message?.includes('404')) {
+        console.error(`✗ Error preloading video ${video.id}:`, error?.message || error);
+      } else if (isNetworkError && retryCount >= MAX_RETRIES) {
+        console.log(`✗ Failed to cache video ${video.id} after ${MAX_RETRIES} retries (offline mode)`);
       }
-      
-      const manifestContent = await manifestResponse.text();
-      
-      // Save manifest to cache
-      await FileSystem.writeAsStringAsync(manifestUri, manifestContent);
-      
-      // Parse manifest to find segment URLs
-      const segmentUrls: string[] = [];
-      const lines = manifestContent.split('\n');
-      const baseUrl = hlsUrl.substring(0, hlsUrl.lastIndexOf('/') + 1);
-      
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i].trim();
-        // Look for segment files (not starting with # and ending with .ts or .m4s)
-        if (line && !line.startsWith('#') && (line.endsWith('.ts') || line.endsWith('.m4s'))) {
-          // Resolve relative URLs
-          const segmentUrl = line.startsWith('http') ? line : `${baseUrl}${line}`;
-          segmentUrls.push(segmentUrl);
-        }
-      }
-      
-      // Prefetch first 15 segments (larger initial buffer) for smooth playback start
-      // This prevents the small pause at the beginning by having more content ready
-      const segmentsToPrefetch = segmentUrls;
-      
-      // Download segments in parallel for faster caching
-      const downloadPromises = segmentsToPrefetch.map(async (segmentUrl, index) => {
-        try {
-          const segmentFileName = segmentUrl.substring(segmentUrl.lastIndexOf('/') + 1);
-          const segmentUri = `${FileSystem.cacheDirectory}hls_${video.id}_${segmentFileName}`;
-          
-          // Check if segment already cached
-          const segmentInfo = await FileSystem.getInfoAsync(segmentUri);
-          if (!segmentInfo.exists) {
-            // Download segment - prioritize first few segments
-            await FileSystem.createDownloadResumable(segmentUrl, segmentUri).downloadAsync();
-            
-            // Update progress
-            const progress = (index + 1) / segmentsToPrefetch.length;
-            setDownloadProgress(prev => {
-              const prevPercent = prev[`hls_${video.id}`];
-              if (!prevPercent || Math.abs(prevPercent - progress) > 0.05) {
-                return { ...prev, [`hls_${video.id}`]: progress };
-              }
-              return prev;
-            });
-          }
-        } catch (error) {
-          // Continue with other segments even if one fails
-          // Don't log errors for background downloads to reduce noise
-        }
-      });
-      
-      // Wait for ALL segments to complete
-      await Promise.all(downloadPromises);
       
       // Clear progress indicator
       setDownloadProgress(prev => {
         const newProgress = { ...prev };
-        delete newProgress[`hls_${video.id}`];
+        delete newProgress[video.id];
         return newProgress;
       });
-      
-      // Mark as cached with LOCAL manifest path
-      setPreloadedVideos(prev => ({ ...prev, [video.id]: manifestUri }));
-      setCachedVideos(prev => ({ ...prev, [video.id]: manifestUri }));
-      preloadingRef.current.delete(video.id);
-    } catch (error: any) {
-      // Only log errors that aren't 404s (expected when videos aren't loaded yet)
-      if (error?.message && !error.message.includes('404')) {
-        console.error(`Error preloading HLS manifest for video ${video.id}:`, error);
-      }
-      // Clear progress on error
-      setDownloadProgress(prev => {
-        const newProgress = { ...prev };
-        delete newProgress[`hls_${video.id}`];
-        return newProgress;
-      });
-      // Still mark as attempted so we don't retry immediately
       preloadingRef.current.delete(video.id);
     }
   };
+  const preloadHlsManifest = async (video: VideoItem) => {
+  try {
+    const hlsVideoUrl = video.hlsUrl || video.videoUrl;
+    if (!hlsVideoUrl || !hlsVideoUrl.trim()) {
+      preloadingRef.current.delete(video.id);
+      return;
+    }
 
+    const manifestFileName = `${video.id}.m3u8`;
+    const manifestUri = `${FileSystem.cacheDirectory}${manifestFileName}`;
+    
+    // Check if already fully cached
+    const isFullyCached = await isVideoFullyCached(video.id);
+    if (isFullyCached) {
+      const offlineManifest = await rewriteHlsManifestForOffline(video.id, manifestUri);
+      if (offlineManifest) {
+        setPreloadedVideos(prev => ({ ...prev, [video.id]: offlineManifest }));
+        setCachedVideos(prev => ({ ...prev, [video.id]: offlineManifest }));
+        preloadingRef.current.delete(video.id);
+        return;
+      }
+    }
+
+    const hlsUrl = convertGsUrlToHttps(hlsVideoUrl);
+    
+    if (!hlsUrl || !hlsUrl.startsWith('http')) {
+      preloadingRef.current.delete(video.id);
+      return;
+    }
+    
+    // Download the manifest file
+    const manifestResponse = await fetch(hlsUrl);
+    if (!manifestResponse.ok) {
+      if (manifestResponse.status === 404) {
+        preloadingRef.current.delete(video.id);
+        return;
+      }
+      throw new Error(`Failed to fetch HLS manifest: ${manifestResponse.status}`);
+    }
+    
+    const manifestContent = await manifestResponse.text();
+    
+    // Save manifest to cache
+    await FileSystem.writeAsStringAsync(manifestUri, manifestContent);
+    
+    // Parse manifest to find segment URLs
+    const segmentUrls: string[] = [];
+    const lines = manifestContent.split('\n');
+    const baseUrl = hlsUrl.substring(0, hlsUrl.lastIndexOf('/') + 1);
+    
+    for (const line of lines) {
+      const trimmedLine = line.trim();
+      if (trimmedLine && !trimmedLine.startsWith('#') && 
+          (trimmedLine.endsWith('.ts') || trimmedLine.endsWith('.m4s'))) {
+        const segmentUrl = trimmedLine.startsWith('http') ? trimmedLine : `${baseUrl}${trimmedLine}`;
+        segmentUrls.push(segmentUrl);
+      }
+    }
+    
+    // Download ALL segments for complete offline support
+    const downloadPromises = segmentUrls.map(async (segmentUrl, index) => {
+      try {
+        const segmentFileName = segmentUrl.substring(segmentUrl.lastIndexOf('/') + 1);
+        const segmentUri = `${FileSystem.cacheDirectory}hls_${video.id}_${segmentFileName}`;
+        
+        const segmentInfo = await FileSystem.getInfoAsync(segmentUri);
+        if (!segmentInfo.exists) {
+          await FileSystem.createDownloadResumable(segmentUrl, segmentUri).downloadAsync();
+          
+          const progress = (index + 1) / segmentUrls.length;
+          setDownloadProgress(prev => ({
+            ...prev,
+            [`hls_${video.id}`]: progress
+          }));
+        }
+      } catch (error) {
+        console.error(`Failed to download segment ${segmentUrl}:`, error);
+        throw error; // Propagate error to indicate incomplete cache
+      }
+    });
+    
+    // Wait for ALL segments - critical for offline playback
+    await Promise.all(downloadPromises);
+    
+    // Create offline manifest
+    const offlineManifest = await rewriteHlsManifestForOffline(video.id, manifestUri);
+    
+    if (offlineManifest) {
+      setPreloadedVideos(prev => ({ ...prev, [video.id]: offlineManifest }));
+      setCachedVideos(prev => ({ ...prev, [video.id]: offlineManifest }));
+    }
+    
+    setDownloadProgress(prev => {
+      const newProgress = { ...prev };
+      delete newProgress[`hls_${video.id}`];
+      return newProgress;
+    });
+    
+    preloadingRef.current.delete(video.id);
+  } catch (error: any) {
+    if (error?.message && !error.message.includes('404')) {
+      console.error(`Error preloading HLS manifest for video ${video.id}:`, error);
+    }
+    
+    setDownloadProgress(prev => {
+      const newProgress = { ...prev };
+      delete newProgress[`hls_${video.id}`];
+      return newProgress;
+    });
+    
+    preloadingRef.current.delete(video.id);
+  }
+};
   const downloadVideo = async (video: VideoItem) => {
     try {
       const fileName = `${video.id}_downloaded.mp4`;
@@ -729,21 +1151,67 @@ export default function HomeScreen() {
     const isHlsStream = !!hlsUrl;
     
     // Single source that NEVER changes - this is critical
-    const videoSource = useRef<string | null>(null);
+    // const videoSource = useRef<string | null>(null);
     
-    // Initialize source ONCE on mount - check cache first
-    if (!videoSource.current && lastVideoIdRef.current !== item.id) {
-      // Check if HLS manifest is cached
-      const cached = preloadedVideos[item.id] || cachedVideos[item.id];
-      if (cached && cached.includes('.m3u8')) {
-        // Use cached HLS manifest for offline playback
-        videoSource.current = cached;
-      } else {
-        // Priority: HLS for streaming > MP4 as fallback
-        videoSource.current = hlsUrl || mp4Url || null;
-      }
-      lastVideoIdRef.current = item.id;
+    // // Initialize source ONCE on mount - check cache first
+    // if (!videoSource.current && lastVideoIdRef.current !== item.id) {
+    //   // Check if HLS manifest is cached
+    //   const cached = preloadedVideos[item.id] || cachedVideos[item.id];
+    //   if (cached && cached.includes('.m3u8')) {
+    //     // Use cached HLS manifest for offline playback
+    //     videoSource.current = cached;
+    //   } else {
+    //     // Priority: HLS for streaming > MP4 as fallback
+    //     videoSource.current = hlsUrl || mp4Url || null;
+    //   }
+    //   lastVideoIdRef.current = item.id;
+    // }
+    const videoSource = useRef<string | null>(null);
+const [offlineManifestUri, setOfflineManifestUri] = useState<string | null>(null);
+
+// Initialize source ONCE on mount - check cache first with offline support
+useEffect(() => {
+  const initializeVideoSource = async () => {
+    if (videoSource.current && lastVideoIdRef.current === item.id) {
+      return; // Already initialized for this video
     }
+
+    lastVideoIdRef.current = item.id;
+    
+    // Priority 1: Check if we have a fully cached offline version
+    const isFullyCached = await isVideoFullyCached(item.id);
+    
+    if (isFullyCached) {
+      // Rewrite manifest for offline playback
+      const manifestUri = `${FileSystem.cacheDirectory}${item.id}.m3u8`;
+      const offlineManifest = await rewriteHlsManifestForOffline(item.id, manifestUri);
+      
+      if (offlineManifest) {
+        videoSource.current = offlineManifest;
+        setOfflineManifestUri(offlineManifest);
+        console.log(`Using offline cache for video ${item.id}`);
+        return;
+      }
+    }
+    
+    // Priority 2: Check if MP4 is cached
+    const mp4CachedUri = preloadedVideos[item.id] || cachedVideos[item.id];
+    if (mp4CachedUri && mp4CachedUri.endsWith('.mp4')) {
+      videoSource.current = mp4CachedUri;
+      console.log(`Using cached MP4 for video ${item.id}`);
+      return;
+    }
+    
+    // Priority 3: Use HLS for streaming (online only)
+    const hlsUrl = item.hlsUrl ? convertGsUrlToHttps(item.hlsUrl) : null;
+    const mp4Url = item.mp4Url ? convertGsUrlToHttps(item.mp4Url) : null;
+    
+    videoSource.current = hlsUrl || mp4Url || null;
+    console.log(`Using streaming URL for video ${item.id}`);
+  };
+  
+  initializeVideoSource();
+}, [item.id, preloadedVideos, cachedVideos]);
     
     // Reset everything when video changes
     useEffect(() => {
