@@ -20,16 +20,6 @@ const formatTime = (seconds: number) => {
   return `${mins}:${String(secs).padStart(2, '0')}`;
 };
 
-// Video filters
-const videoFilters = [
-  { id: 'none', name: 'None', icon: 'image-outline' },
-  { id: 'vintage', name: 'Vintage', icon: 'color-filter-outline' },
-  { id: 'blackwhite', name: 'B&W', icon: 'contrast-outline' },
-  { id: 'warm', name: 'Warm', icon: 'sunny-outline' },
-  { id: 'cool', name: 'Cool', icon: 'snow-outline' },
-  { id: 'bright', name: 'Bright', icon: 'flash-outline' },
-];
-
 // Draggable Text Component
 const DraggableText = ({
   text,
@@ -114,17 +104,14 @@ interface VideoEditorProps {
   setCurrentTime: (time: number) => void;
   isPlaying: boolean;
   setIsPlaying: (playing: boolean) => void;
-  activeTab: 'trim' | 'text' | 'filter';
-  setActiveTab: (tab: 'trim' | 'text' | 'filter') => void;
+  activeTab: 'trim' | 'text';
+  setActiveTab: (tab: 'trim' | 'text') => void;
   videoText: string;
   setVideoText: (text: string) => void;
   textPosition: { x: number; y: number };
   setTextPosition: (pos: { x: number; y: number }) => void;
-  selectedFilter: string;
-  setSelectedFilter: (filter: string) => void;
   videoPlayerRef: React.MutableRefObject<any>;
   formatTime: (seconds: number) => string;
-  videoFilters: Array<{ id: string; name: string; icon: string }>;
   insets: { top: number; bottom: number };
 }
 
@@ -148,11 +135,8 @@ const VideoEditor = ({
   setVideoText,
   textPosition,
   setTextPosition,
-  selectedFilter,
-  setSelectedFilter,
   videoPlayerRef,
   formatTime,
-  videoFilters,
   insets,
 }: VideoEditorProps) => {
   const player = useVideoPlayer(videoUri, (player) => {
@@ -266,24 +250,6 @@ const VideoEditor = ({
     }
   };
 
-  // Get filter overlay style for visual filter effect
-  const getFilterOverlayStyle = (filter: string) => {
-    switch (filter) {
-      case 'vintage':
-        return { backgroundColor: 'rgba(212, 165, 116, 0.3)' };
-      case 'blackwhite':
-        return { backgroundColor: 'rgba(128, 128, 128, 0.5)' };
-      case 'warm':
-        return { backgroundColor: 'rgba(255, 170, 0, 0.2)' };
-      case 'cool':
-        return { backgroundColor: 'rgba(0, 170, 255, 0.2)' };
-      case 'bright':
-        return { backgroundColor: 'rgba(255, 255, 255, 0.1)' };
-      default:
-        return {};
-    }
-  };
-
   return (
     <View style={styles.videoEditorContainer}>
       {/* Header */}
@@ -306,15 +272,6 @@ const VideoEditor = ({
             contentFit="contain"
             nativeControls={false}
           />
-          {selectedFilter !== 'none' && (
-            <View
-              style={[
-                styles.filterOverlay,
-                getFilterOverlayStyle(selectedFilter),
-              ]}
-              pointerEvents="none"
-            />
-          )}
         </View>
         {videoText && (
           <DraggableText
@@ -380,24 +337,6 @@ const VideoEditor = ({
             ]}
           >
             Text
-          </Text>
-        </Pressable>
-        <Pressable
-          style={[styles.editorTab, activeTab === 'filter' && styles.editorTabActive]}
-          onPress={() => setActiveTab('filter')}
-        >
-          <Ionicons
-            name="color-filter"
-            size={20}
-            color={activeTab === 'filter' ? '#20D5EC' : '#999'}
-          />
-          <Text
-            style={[
-              styles.editorTabText,
-              activeTab === 'filter' && styles.editorTabTextActive,
-            ]}
-          >
-            Filter
           </Text>
         </Pressable>
       </View>
@@ -509,38 +448,6 @@ const VideoEditor = ({
             )}
           </View>
         )}
-
-        {activeTab === 'filter' && (
-          <View style={styles.filterContainer}>
-            <Text style={styles.sectionTitle}>Apply Filter</Text>
-            <View style={styles.filterGrid}>
-              {videoFilters.map((filter) => (
-                <Pressable
-                  key={filter.id}
-                  style={[
-                    styles.filterItem,
-                    selectedFilter === filter.id && styles.filterItemActive,
-                  ]}
-                  onPress={() => setSelectedFilter(filter.id)}
-                >
-                  <Ionicons
-                    name={filter.icon as any}
-                    size={32}
-                    color={selectedFilter === filter.id ? '#20D5EC' : '#999'}
-                  />
-                  <Text
-                    style={[
-                      styles.filterName,
-                      selectedFilter === filter.id && styles.filterNameActive,
-                    ]}
-                  >
-                    {filter.name}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          </View>
-        )}
           </ScrollView>
         </KeyboardAvoidingView>
         
@@ -579,10 +486,9 @@ export default function CreateScreen() {
   const [trimEnd, setTrimEnd] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [activeTab, setActiveTab] = useState<'trim' | 'text' | 'filter'>('trim');
+  const [activeTab, setActiveTab] = useState<'trim' | 'text'>('trim');
   const [videoText, setVideoText] = useState('');
   const [textPosition, setTextPosition] = useState({ x: width / 2, y: height / 2 });
-  const [selectedFilter, setSelectedFilter] = useState<string>('none');
   const videoPlayerRef = useRef<any>(null);
   const [permission, requestPermission] = useCameraPermissions();
   const [hasMicrophonePermission, setHasMicrophonePermssion] = useState(false);
@@ -608,7 +514,6 @@ export default function CreateScreen() {
     setActiveTab('trim');
     setVideoText('');
     setTextPosition({ x: width / 2, y: height / 2 });
-    setSelectedFilter('none');
     if (videoPlayerRef.current) {
       videoPlayerRef.current = null;
     }
@@ -718,15 +623,96 @@ export default function CreateScreen() {
     try {
       const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (status !== 'granted') {
-        console.log('Media library permission denied');
+        Alert.alert(
+          'Permission Required',
+          'Please grant permission to access your photo library.',
+          [{ text: 'OK' }]
+        );
         return;
       }
 
-      // For videos on iOS, use allowsEditing: true to force download from iCloud
-      // This ensures the video is available locally before we try to access it
+      // Show native alert to choose between images and video
+      Alert.alert(
+        'Select Media',
+        'Choose what you want to upload',
+        [
+          {
+            text: 'Images',
+            onPress: handleImageSelection,
+          },
+          {
+            text: 'Video',
+            onPress: handleVideoSelection,
+          },
+          {
+            text: 'Cancel',
+            style: 'cancel',
+          },
+        ]
+      );
+    } catch (error: any) {
+      console.error('Error in handleUploadChoice:', error);
+      Alert.alert(
+        'Error',
+        'An error occurred while selecting the media. Please try again.',
+        [{ text: 'OK' }]
+      );
+    }
+  };
+
+  const handleImageSelection = async () => {
+    try {
+      console.log('Opening image picker...');
+      const pickerOptions: ImagePicker.ImagePickerOptions = {
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        quality: 1,
+      };
+
+      // Add multiple selection if supported
+      if (Platform.OS === 'ios' || Platform.OS === 'android') {
+        pickerOptions.allowsMultipleSelection = true;
+        pickerOptions.selectionLimit = 15;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync(pickerOptions);
+
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        const images = result.assets.map(asset => asset.uri);
+        
+        try {
+          const imageUrisParam = JSON.stringify(images);
+          
+          // Navigate to upload screen with image URIs
+          router.push({
+            pathname: '/upload',
+            params: { 
+              imageUris: imageUrisParam,
+            },
+          });
+        } catch (navError) {
+          console.error('Navigation error:', navError);
+          Alert.alert(
+            'Error',
+            'Failed to navigate to upload screen. Please try again.',
+            [{ text: 'OK' }]
+          );
+        }
+      }
+    } catch (error: any) {
+      console.error('Error selecting images:', error);
+      Alert.alert(
+        'Error',
+        'An error occurred while selecting images. Please try again.',
+        [{ text: 'OK' }]
+      );
+    }
+  };
+
+  const handleVideoSelection = async () => {
+    try {
       const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.All,
-        allowsEditing: Platform.OS === 'ios', // Enable editing on iOS to trigger iCloud download
+        mediaTypes: ImagePicker.MediaTypeOptions.Videos,
+        allowsEditing: Platform.OS === 'ios',
         quality: 1,
         videoMaxDuration: MAX_RECORDING_DURATION,
         allowsMultipleSelection: false,
@@ -734,7 +720,7 @@ export default function CreateScreen() {
 
       if (!result.canceled && result.assets[0]) {
         const asset = result.assets[0];
-        console.log('Selected media:', asset);
+        console.log('Selected video:', asset);
         
         // Check file size if it's a video
         if (asset.type === 'video' && asset.fileSize) {
@@ -748,54 +734,49 @@ export default function CreateScreen() {
           }
         }
         
-        // Handle the uploaded media here
-        if (asset.type === 'video') {
-          // Reset editing state before setting new video
-          resetVideoEditingState();
-          
-          setIsDownloadingVideo(true);
-          
-          try {
-            // On iOS, verify the video file is accessible
-            // If it's from iCloud, ImagePicker should have downloaded it during selection
-            if (Platform.OS === 'ios') {
-              // Check if the file exists and is accessible
-              const fileInfo = await FileSystem.getInfoAsync(asset.uri);
-              
-              if (!fileInfo.exists && asset.uri.startsWith('ph://')) {
-                // If it's still a Photos library URI, try to get the file URI
-                // This might happen if the video wasn't fully downloaded
-                throw new Error('Video is still in iCloud and not fully downloaded');
-              }
-            }
+        // Reset editing state before setting new video
+        resetVideoEditingState();
+        
+        setIsDownloadingVideo(true);
+        
+        try {
+          // On iOS, verify the video file is accessible
+          // If it's from iCloud, ImagePicker should have downloaded it during selection
+          if (Platform.OS === 'ios') {
+            // Check if the file exists and is accessible
+            const fileInfo = await FileSystem.getInfoAsync(asset.uri);
             
-            // Verify the URI is accessible by checking if it's a file:// URI
-            if (asset.uri.startsWith('file://') || asset.uri.startsWith('ph://')) {
-              setCapturedVideo(asset.uri);
-            } else {
-              // If we have a different URI format, use it directly
-              setCapturedVideo(asset.uri);
+            if (!fileInfo.exists && asset.uri.startsWith('ph://')) {
+              // If it's still a Photos library URI, try to get the file URI
+              // This might happen if the video wasn't fully downloaded
+              throw new Error('Video is still in iCloud and not fully downloaded');
             }
-          } catch (videoError: any) {
-            console.error('Error accessing video:', videoError);
-            if (videoError?.message?.includes('iCloud') || videoError?.message?.includes('not fully downloaded')) {
-              Alert.alert(
-                'Video Download Required',
-                'This video is stored in iCloud and needs to be downloaded to your device first.\n\nPlease:\n• Wait for the video to finish downloading in Photos\n• Or select a video that\'s already downloaded to your device',
-                [{ text: 'OK' }]
-              );
-            } else {
-              throw videoError;
-            }
-          } finally {
-            setIsDownloadingVideo(false);
           }
-        } else {
-          setCapturedPhoto(asset.uri);
+          
+          // Verify the URI is accessible by checking if it's a file:// URI
+          if (asset.uri.startsWith('file://') || asset.uri.startsWith('ph://')) {
+            setCapturedVideo(asset.uri);
+          } else {
+            // If we have a different URI format, use it directly
+            setCapturedVideo(asset.uri);
+          }
+        } catch (videoError: any) {
+          console.error('Error accessing video:', videoError);
+          if (videoError?.message?.includes('iCloud') || videoError?.message?.includes('not fully downloaded')) {
+            Alert.alert(
+              'Video Download Required',
+              'This video is stored in iCloud and needs to be downloaded to your device first.\n\nPlease:\n• Wait for the video to finish downloading in Photos\n• Or select a video that\'s already downloaded to your device',
+              [{ text: 'OK' }]
+            );
+          } else {
+            throw videoError;
+          }
+        } finally {
+          setIsDownloadingVideo(false);
         }
       }
     } catch (error: any) {
-      console.error('Error in handleUploadChoice:', error);
+      console.error('Error in handleVideoSelection:', error);
       // Handle Photos library errors gracefully
       if (error?.message?.includes('PHPhotosErrorDomain') || error?.code === 3164 || error?.message?.includes('3164')) {
         console.log('Photos library access error - this may be a temporary issue');
@@ -809,7 +790,7 @@ export default function CreateScreen() {
         // Show generic error for other issues
         Alert.alert(
           'Error',
-          'An error occurred while selecting the media. Please try again.',
+          'An error occurred while selecting the video. Please try again.',
           [{ text: 'OK' }]
         );
       }
@@ -897,7 +878,7 @@ export default function CreateScreen() {
             }
           }
           
-          setCapturedVideo(video.uri);
+          setCapturedVideo(video.uri); 
         } catch (error) {
           console.error('Error checking file size:', error);
           // If we can't check size, still allow the video
@@ -1429,11 +1410,8 @@ export default function CreateScreen() {
           setVideoText={setVideoText}
           textPosition={textPosition}
           setTextPosition={setTextPosition}
-          selectedFilter={selectedFilter}
-          setSelectedFilter={setSelectedFilter}
           videoPlayerRef={videoPlayerRef}
           formatTime={formatTime}
-          videoFilters={videoFilters}
           insets={insets}
         />}
       </Modal>
@@ -1454,6 +1432,7 @@ export default function CreateScreen() {
           </View>
         </View>
       </Modal>
+
     </View>
   );
 }
@@ -1711,10 +1690,6 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
-  filterOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    zIndex: 5,
-  },
   textOverlay: {
     position: 'absolute',
     padding: 8,
@@ -1884,38 +1859,6 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: 'bold',
   },
-  filterContainer: {
-    gap: 16,
-  },
-  filterGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 16,
-    justifyContent: 'space-between',
-  },
-  filterItem: {
-    width: (width - 48) / 3,
-    aspectRatio: 1,
-    backgroundColor: '#1a1a1a',
-    borderRadius: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 8,
-    borderWidth: 2,
-    borderColor: 'transparent',
-  },
-  filterItemActive: {
-    borderColor: '#20D5EC',
-    backgroundColor: '#1a2a2a',
-  },
-  filterName: {
-    color: '#999',
-    fontSize: 12,
-    fontWeight: '500',
-  },
-  filterNameActive: {
-    color: '#20D5EC',
-  },
   trimmingModalContainer: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.8)',
@@ -1941,3 +1884,4 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
 });
+

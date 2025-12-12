@@ -316,8 +316,34 @@ export default function ProfileScreen() {
         return;
       }
 
-      const userId = userData.id;
+      // Get user_id from saved user data in AsyncStorage
+      // First try to get from 'userId' key (stored separately)
+      let userId: number | null = null;
+      const savedUserId = await AsyncStorage.getItem('userId');
+      if (savedUserId) {
+        userId = parseInt(savedUserId, 10) || null;
+      }
+      
+      // If not found, try to get from 'userData' object
       if (!userId) {
+        const savedUserData = await AsyncStorage.getItem('userData');
+        if (savedUserData) {
+          try {
+            const userDataObj = JSON.parse(savedUserData);
+            userId = userDataObj.id || null;
+          } catch (e) {
+            console.error('Error parsing userData from AsyncStorage:', e);
+          }
+        }
+      }
+      
+      // Fallback to userData state if not found in AsyncStorage
+      if (!userId) {
+        userId = userData.id || null;
+      }
+      
+      if (!userId) {
+        console.error('User ID not found in saved data or state');
         return;
       }
 

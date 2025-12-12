@@ -34,6 +34,11 @@ interface PostCategoryInfo {
   name: string;
 }
 
+interface PostImage {
+  base: string;
+  thumbnail: string;
+}
+
 interface Post {
   id: number;
   description: string;
@@ -46,9 +51,12 @@ interface Post {
   liked: boolean;
   saved: boolean;
   voted: boolean;
+  followed: boolean;
   media_type: string;
-  source_media: string;
+  source_media: string | null;
   hls_media: string | null;
+  thumbnail: string | null;
+  images?: PostImage[];
   user_info: PostUserInfo;
   category_info: PostCategoryInfo;
   created_at: string;
@@ -77,6 +85,10 @@ interface VideoItem {
   liked: boolean;
   saved: boolean;
   voted: boolean;
+  followed: boolean;
+  user_name: string; // Store user_name without @ for comparison
+  mediaType: 'video' | 'image'; // Distinguish between video and image posts
+  images?: string[]; // Array of image URLs (base images, not thumbnails)
 }
 
 interface CommentUserInfo {
@@ -154,7 +166,6 @@ const rewriteHlsManifestForOffline = async (
           rewrittenLines.push(localSegmentUri);
         } else {
           // Segment not cached, can't play offline
-          console.log(`Missing segment for offline playback: ${segmentFileName}`);
           return null;
         }
       } else {
@@ -169,7 +180,6 @@ const rewriteHlsManifestForOffline = async (
     
     return offlineManifestUri;
   } catch (error) {
-    console.error('Error rewriting HLS manifest for offline:', error);
     return null;
   }
 };
@@ -219,7 +229,7 @@ export default function HomeScreen() {
   const flatListRef = useRef<FlatList>(null);
   const insets = useSafeAreaInsets();
   const isFocused = useIsFocused(); // Track if screen is focused
-  const { uploadStatus } = useUpload();
+  const { uploadStatus, clearUploadStatus } = useUpload();
   const allPlayersRef = useRef<Map<number, any>>(new Map()); // Track all video players
   const { isRefreshing, setIsRefreshing } = useRefresh();
   const [downloadProgress, setDownloadProgress] = useState<DownloadProgress>({});
@@ -233,12 +243,42 @@ export default function HomeScreen() {
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [commentToDelete, setCommentToDelete] = useState<number | null>(null);
   const deleteCommentHandlerRef = useRef<((commentId: number) => Promise<void>) | null>(null);
+  const uploadStatusTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Auto-dismiss upload status after a few seconds
+  useEffect(() => {
+    if (uploadStatus.status) {
+      // Clear any existing timeout
+      if (uploadStatusTimeoutRef.current) {
+        clearTimeout(uploadStatusTimeoutRef.current);
+      }
+      
+      // Set timeout based on status type
+      const timeoutDuration = uploadStatus.status === 'uploading' ? 0 : // Don't auto-dismiss while uploading
+                             uploadStatus.status === 'success' ? 3000 : // 3 seconds for success
+                             4000; // 4 seconds for error
+      
+      if (timeoutDuration > 0) {
+        uploadStatusTimeoutRef.current = setTimeout(() => {
+          clearUploadStatus();
+          uploadStatusTimeoutRef.current = null;
+        }, timeoutDuration);
+      }
+    }
+    
+    // Cleanup timeout on unmount
+    return () => {
+      if (uploadStatusTimeoutRef.current) {
+        clearTimeout(uploadStatusTimeoutRef.current);
+        uploadStatusTimeoutRef.current = null;
+      }
+    };
+  }, [uploadStatus.status, clearUploadStatus]);
 
   // Handle unauthorized (401) refresh token - switch to open endpoint quietly
   useEffect(() => {
     setOnUnauthorizedCallback(() => {
       // Clear user details and switch to open endpoint without showing loader
-      console.log('User unauthorized, switching to open endpoint');
       // Reset to open endpoint (already using it, but refresh the data)
       setPostsOffset(0);
       setHasMorePosts(true);
@@ -258,30 +298,62 @@ export default function HomeScreen() {
           if (response.ok && data.data) {
             // Map API posts to video items
             const mappedVideos: VideoItem[] = data.data.map((post) => {
-              // TikTok-style: Use hls_media for immediate playback, source_media for caching
-              const hlsUrl = post.hls_media ? buildStorageUrl(post.hls_media) : null;
-              const mp4Url = post.source_media ? buildStorageUrl(post.source_media) : null;
-              // Start with HLS for immediate playback (TikTok style)
-              const videoUrl = hlsUrl || mp4Url || '';
+              // Check if post has images (image post) or video (video post)
+              const isImagePost = post.images && post.images.length > 0;
               
-              return {
-                id: post.id.toString(),
-                userId: post.user_id.toString(),
-                videoUrl: videoUrl, // Start with HLS
-                hlsUrl: hlsUrl || undefined, // hls_media
-                mp4Url: mp4Url || undefined, // source_media
-                username: `@${post.user_info.user_name}`,
-                caption: post.description || '',
-                likes: formatNumber(post.likes),
-                comments: formatNumber(post.comments),
-                saves: formatNumber(post.saves),
-                votes: formatNumber(post.votes),
-                music: 'Original Sound',
-                profilePicture: post.user_info.profile_picture ? buildStorageUrl(post.user_info.profile_picture) : undefined,
-                liked: false,
-                saved: false,
-                voted: false,
-              };
+              if (isImagePost) {
+                // Image post: map images array
+                const imageUrls = post.images!.map(img => buildStorageUrl(img.base.trim()));
+                
+                return {
+                  id: post.id.toString(),
+                  userId: post.user_id.toString(),
+                  videoUrl: '', // Not used for image posts
+                  username: `@${post.user_info.user_name}`,
+                  user_name: post.user_info.user_name,
+                  caption: post.description || '',
+                  likes: formatNumber(post.likes),
+                  comments: formatNumber(post.comments),
+                  saves: formatNumber(post.saves),
+                  votes: formatNumber(post.votes),
+                  music: 'Original Sound',
+                  profilePicture: post.user_info.profile_picture ? buildStorageUrl(post.user_info.profile_picture) : undefined,
+                  liked: false,
+                  saved: false,
+                  voted: false,
+                  followed: post.followed || false,
+                  mediaType: 'image' as const,
+                  images: imageUrls,
+                };
+              } else {
+                // Video post: TikTok-style: Use hls_media for immediate playback, source_media for caching
+                const hlsUrl = post.hls_media ? buildStorageUrl(post.hls_media) : null;
+                const mp4Url = post.source_media ? buildStorageUrl(post.source_media) : null;
+                // Start with HLS for immediate playback (TikTok style)
+                const videoUrl = hlsUrl || mp4Url || '';
+                
+                return {
+                  id: post.id.toString(),
+                  userId: post.user_id.toString(),
+                  videoUrl: videoUrl, // Start with HLS
+                  hlsUrl: hlsUrl || undefined, // hls_media
+                  mp4Url: mp4Url || undefined, // source_media
+                  username: `@${post.user_info.user_name}`,
+                  user_name: post.user_info.user_name, // Store without @ for comparison
+                  caption: post.description || '',
+                  likes: formatNumber(post.likes),
+                  comments: formatNumber(post.comments),
+                  saves: formatNumber(post.saves),
+                  votes: formatNumber(post.votes),
+                  music: 'Original Sound',
+                  profilePicture: post.user_info.profile_picture ? buildStorageUrl(post.user_info.profile_picture) : undefined,
+                  liked: false,
+                  saved: false,
+                  voted: false,
+                  followed: post.followed || false,
+                  mediaType: 'video' as const,
+                };
+              }
             });
 
             setVideoData(mappedVideos);
@@ -290,7 +362,6 @@ export default function HomeScreen() {
           }
         } catch (error) {
           // Silently handle errors
-          console.error('Error fetching posts quietly:', error);
         }
       };
       
@@ -333,7 +404,6 @@ export default function HomeScreen() {
   // Handle refresh when triggered from tab button click (only when already on home page)
   useEffect(() => {
     if (isRefreshing) {
-      console.log('isRefreshing is true - starting refresh');
       // Scroll to top immediately
       setTimeout(() => {
         flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
@@ -344,7 +414,6 @@ export default function HomeScreen() {
       setPostsOffset(0);
       setHasMorePosts(true);
       fetchPosts(0, false).finally(() => {
-        console.log('Refresh complete');
         setIsRefreshing(false);
       });
     }
@@ -370,30 +439,62 @@ export default function HomeScreen() {
       if (response.ok && data.data) {
         // Map API posts to video items
         const mappedVideos: VideoItem[] = data.data.map((post) => {
-          // TikTok-style: Use hls_media for immediate playback, source_media for caching
-          const hlsUrl = post.hls_media ? buildStorageUrl(post.hls_media) : null;
-          const mp4Url = post.source_media ? buildStorageUrl(post.source_media) : null;
-          // Start with HLS for immediate playback (TikTok style)
-          const videoUrl = hlsUrl || mp4Url || '';
+          // Check if post has images (image post) or video (video post)
+          const isImagePost = post.images && post.images.length > 0;
           
-          return {
-            id: post.id.toString(),
-            userId: post.user_id.toString(),
-            videoUrl: videoUrl, // Start with HLS
-            hlsUrl: hlsUrl || undefined, // hls_media
-            mp4Url: mp4Url || undefined, // source_media
-            username: `@${post.user_info.user_name}`,
-            caption: post.description || '',
-            likes: formatNumber(post.likes),
-            comments: formatNumber(post.comments),
-            saves: formatNumber(post.saves),
-            votes: formatNumber(post.votes),
-            music: 'Original Sound',
-            profilePicture: post.user_info.profile_picture ? buildStorageUrl(post.user_info.profile_picture) : undefined,
-            liked: false,
-            saved: false,
-            voted: false,
-          };
+          if (isImagePost) {
+            // Image post: map images array
+            const imageUrls = post.images!.map(img => buildStorageUrl(img.base.trim()));
+            
+            return {
+              id: post.id.toString(),
+              userId: post.user_id.toString(),
+              videoUrl: '', // Not used for image posts
+              username: `@${post.user_info.user_name}`,
+              user_name: post.user_info.user_name,
+              caption: post.description || '',
+              likes: formatNumber(post.likes),
+              comments: formatNumber(post.comments),
+              saves: formatNumber(post.saves),
+              votes: formatNumber(post.votes),
+              music: 'Original Sound',
+              profilePicture: post.user_info.profile_picture ? buildStorageUrl(post.user_info.profile_picture) : undefined,
+              liked: false,
+              saved: false,
+              voted: false,
+              followed: post.followed || false,
+              mediaType: 'image' as const,
+              images: imageUrls,
+            };
+          } else {
+            // Video post: TikTok-style: Use hls_media for immediate playback, source_media for caching
+            const hlsUrl = post.hls_media ? buildStorageUrl(post.hls_media) : null;
+            const mp4Url = post.source_media ? buildStorageUrl(post.source_media) : null;
+            // Start with HLS for immediate playback (TikTok style)
+            const videoUrl = hlsUrl || mp4Url || '';
+            
+            return {
+              id: post.id.toString(),
+              userId: post.user_id.toString(),
+              videoUrl: videoUrl, // Start with HLS
+              hlsUrl: hlsUrl || undefined, // hls_media
+              mp4Url: mp4Url || undefined, // source_media
+              username: `@${post.user_info.user_name}`,
+              user_name: post.user_info.user_name, // Store without @ for comparison
+              caption: post.description || '',
+              likes: formatNumber(post.likes),
+              comments: formatNumber(post.comments),
+              saves: formatNumber(post.saves),
+              votes: formatNumber(post.votes),
+              music: 'Original Sound',
+              profilePicture: post.user_info.profile_picture ? buildStorageUrl(post.user_info.profile_picture) : undefined,
+              liked: false,
+              saved: false,
+              voted: false,
+              followed: post.followed || false,
+              mediaType: 'video' as const,
+            };
+          }
         });
 
         if (append) {
@@ -621,10 +722,9 @@ export default function HomeScreen() {
               }
             } catch (segmentError) {
               // Ignore errors when cleaning segments
-              console.log(`Error cleaning HLS segments for ${videoId}:`, segmentError);
             }
           } catch (error) {
-            console.error(`Error cleaning up cache for video ${videoId}:`, error);
+            // Ignore errors when cleaning cache
           }
         }
       }
@@ -926,7 +1026,6 @@ const preloadVideo = async (video: VideoItem, retryCount = 0) => {
           delete newProgress[video.id];
           return newProgress;
         });
-        console.log(`✓ Successfully cached video ${video.id}`);
       }
       preloadingRef.current.delete(video.id);
     } catch (error: any) {
@@ -936,18 +1035,12 @@ const preloadVideo = async (video: VideoItem, retryCount = 0) => {
       
       // Retry on network errors
       if (isNetworkError && retryCount < MAX_RETRIES) {
-        console.log(`⚠ Retrying video ${video.id} (attempt ${retryCount + 1}/${MAX_RETRIES})`);
         // Wait before retrying (exponential backoff)
         await new Promise(resolve => setTimeout(resolve, Math.pow(2, retryCount) * 1000));
         return preloadVideo(video, retryCount + 1);
       }
       
-      // Only log non-network errors or final network error
-      if (!isNetworkError && !error?.message?.includes('404')) {
-        console.error(`✗ Error preloading video ${video.id}:`, error?.message || error);
-      } else if (isNetworkError && retryCount >= MAX_RETRIES) {
-        console.log(`✗ Failed to cache video ${video.id} after ${MAX_RETRIES} retries (offline mode)`);
-      }
+      // Silently handle errors
       
       // Clear progress indicator
       setDownloadProgress(prev => {
@@ -1034,7 +1127,6 @@ const preloadVideo = async (video: VideoItem, retryCount = 0) => {
           }));
         }
       } catch (error) {
-        console.error(`Failed to download segment ${segmentUrl}:`, error);
         throw error; // Propagate error to indicate incomplete cache
       }
     });
@@ -1058,9 +1150,7 @@ const preloadVideo = async (video: VideoItem, retryCount = 0) => {
     
     preloadingRef.current.delete(video.id);
   } catch (error: any) {
-    if (error?.message && !error.message.includes('404')) {
-      console.error(`Error preloading HLS manifest for video ${video.id}:`, error);
-    }
+    // Silently handle errors
     
     setDownloadProgress(prev => {
       const newProgress = { ...prev };
@@ -1143,37 +1233,65 @@ const preloadVideo = async (video: VideoItem, retryCount = 0) => {
     const touchStartX = useRef<number | null>(null);
     const touchStartY = useRef<number | null>(null);
     const lastVideoIdRef = useRef<string | null>(null);
+    const [currentImageIndex, setCurrentImageIndex] = useState(0);
+    const imageCarouselRef = useRef<FlatList>(null);
+    const imageScrollStartX = useRef<number | null>(null);
+    const imageSwipeStartX = useRef<number | null>(null);
+    const imageSwipeStartY = useRef<number | null>(null);
+    
+    // Skip video player initialization for image posts
+    const isImagePost = item.mediaType === 'image';
     
     // SIMPLIFIED: Always use HLS for streaming with automatic offline fallback
     // Native video players handle HLS caching automatically
-    const hlsUrl = item.hlsUrl ? convertGsUrlToHttps(item.hlsUrl) : null;
-    const mp4Url = item.mp4Url ? convertGsUrlToHttps(item.mp4Url) : null;
+    const hlsUrl = !isImagePost && item.hlsUrl ? convertGsUrlToHttps(item.hlsUrl) : null;
+    const mp4Url = !isImagePost && item.mp4Url ? convertGsUrlToHttps(item.mp4Url) : null;
     const isHlsStream = !!hlsUrl;
     
-    // Single source that NEVER changes - this is critical
-    // const videoSource = useRef<string | null>(null);
+    // Determine if this is the current video
+    const isCurrentVideo = index === currentVideoIndex && isFocused;
     
-    // // Initialize source ONCE on mount - check cache first
-    // if (!videoSource.current && lastVideoIdRef.current !== item.id) {
-    //   // Check if HLS manifest is cached
-    //   const cached = preloadedVideos[item.id] || cachedVideos[item.id];
-    //   if (cached && cached.includes('.m3u8')) {
-    //     // Use cached HLS manifest for offline playback
-    //     videoSource.current = cached;
-    //   } else {
-    //     // Priority: HLS for streaming > MP4 as fallback
-    //     videoSource.current = hlsUrl || mp4Url || null;
-    //   }
-    //   lastVideoIdRef.current = item.id;
-    // }
-    const videoSource = useRef<string | null>(null);
-const [offlineManifestUri, setOfflineManifestUri] = useState<string | null>(null);
+    // For CURRENT video: Always use live HLS URL (set synchronously before player creation)
+    // For non-current videos: Will be set asynchronously (can use cache)
+    const getInitialSource = (): string => {
+      if (isImagePost) return '';
+      if (isCurrentVideo) {
+        // CURRENT video: Always use live HLS URL
+        const liveHlsUrl = item.hlsUrl ? convertGsUrlToHttps(item.hlsUrl) : null;
+        const liveMp4Url = item.mp4Url ? convertGsUrlToHttps(item.mp4Url) : null;
+        return liveHlsUrl || liveMp4Url || '';
+      }
+      return ''; // Will be set asynchronously for non-current videos
+    };
+    
+    const videoSource = useRef<string | null>(getInitialSource());
+    const [offlineManifestUri, setOfflineManifestUri] = useState<string | null>(null);
 
-// Initialize source ONCE on mount - check cache first with offline support
+// Initialize source for non-current videos (current videos already have live URL)
 useEffect(() => {
+  // Skip for image posts
+  if (item.mediaType === 'image') return;
+  
   const initializeVideoSource = async () => {
-    if (videoSource.current && lastVideoIdRef.current === item.id) {
-      return; // Already initialized for this video
+    const isCurrentVideo = index === currentVideoIndex && isFocused;
+    
+    // For CURRENTLY PLAYING video: ALWAYS use live HLS URL (already set synchronously)
+    if (isCurrentVideo) {
+      const hlsUrl = item.hlsUrl ? convertGsUrlToHttps(item.hlsUrl) : null;
+      const mp4Url = item.mp4Url ? convertGsUrlToHttps(item.mp4Url) : null;
+      const liveUrl = hlsUrl || mp4Url || null;
+      
+      // Always update to live URL if it's the current video
+      if (liveUrl && videoSource.current !== liveUrl) {
+        videoSource.current = liveUrl;
+      }
+      return;
+    }
+    
+    // For NON-CURRENT videos: Use cache if available, otherwise live URL
+    // Only initialize once per video ID if not current
+    if (videoSource.current && lastVideoIdRef.current === item.id && !isCurrentVideo) {
+      return; // Already initialized for this non-current video
     }
 
     lastVideoIdRef.current = item.id;
@@ -1189,7 +1307,6 @@ useEffect(() => {
       if (offlineManifest) {
         videoSource.current = offlineManifest;
         setOfflineManifestUri(offlineManifest);
-        console.log(`Using offline cache for video ${item.id}`);
         return;
       }
     }
@@ -1198,7 +1315,6 @@ useEffect(() => {
     const mp4CachedUri = preloadedVideos[item.id] || cachedVideos[item.id];
     if (mp4CachedUri && mp4CachedUri.endsWith('.mp4')) {
       videoSource.current = mp4CachedUri;
-      console.log(`Using cached MP4 for video ${item.id}`);
       return;
     }
     
@@ -1207,21 +1323,30 @@ useEffect(() => {
     const mp4Url = item.mp4Url ? convertGsUrlToHttps(item.mp4Url) : null;
     
     videoSource.current = hlsUrl || mp4Url || null;
-    console.log(`Using streaming URL for video ${item.id}`);
   };
   
   initializeVideoSource();
-}, [item.id, preloadedVideos, cachedVideos]);
+}, [item.id, preloadedVideos, cachedVideos, index, currentVideoIndex, isFocused]);
     
-    // Reset everything when video changes
+    // Reset everything when video changes (only for video posts)
+    // IMPORTANT: Always use live HLS URL for CURRENT video
     useEffect(() => {
+      if (isImagePost) return;
+      
       if (lastVideoIdRef.current !== item.id) {
-        // Check if HLS manifest is cached
-        const cached = preloadedVideos[item.id] || cachedVideos[item.id];
-        if (cached && cached.includes('.m3u8')) {
-          videoSource.current = cached;
-        } else {
+        const isCurrentVideo = index === currentVideoIndex && isFocused;
+        
+        // For CURRENT video: Always use live HLS URL (not cached)
+        if (isCurrentVideo) {
           videoSource.current = hlsUrl || mp4Url || null;
+        } else {
+          // For non-current videos: Use cache if available
+          const cached = preloadedVideos[item.id] || cachedVideos[item.id];
+          if (cached && cached.includes('.m3u8')) {
+            videoSource.current = cached;
+          } else {
+            videoSource.current = hlsUrl || mp4Url || null;
+          }
         }
         
         lastVideoIdRef.current = item.id;
@@ -1229,7 +1354,28 @@ useEffect(() => {
         isManuallyPausedRef.current = false;
         setIsPlaying(false);
       }
-    }, [item.id, preloadedVideos, cachedVideos]);
+    }, [item.id, preloadedVideos, cachedVideos, index, currentVideoIndex, isFocused, hlsUrl, mp4Url, isImagePost]);
+    
+    // Update source when video becomes current - always use live URL
+    // This ensures the player gets the live URL when video becomes current
+    useEffect(() => {
+      if (isImagePost) return;
+      
+      const isCurrentVideo = index === currentVideoIndex && isFocused;
+      if (isCurrentVideo && videoSource.current) {
+        // If currently using cached version, switch to live URL
+        const isUsingCache = videoSource.current.includes('offline.m3u8') || 
+                            videoSource.current.includes('file://') ||
+                            (videoSource.current.includes('.m3u8') && !videoSource.current.startsWith('http'));
+        
+        if (isUsingCache) {
+          const liveUrl = hlsUrl || mp4Url || null;
+          if (liveUrl && liveUrl !== videoSource.current) {
+            videoSource.current = liveUrl;
+          }
+        }
+      }
+    }, [index, currentVideoIndex, isFocused, hlsUrl, mp4Url, item.id, isImagePost]);
     
     // Memoize the player config callback
     const playerConfigCallback = useMemo(() => {
@@ -1239,9 +1385,9 @@ useEffect(() => {
       };
     }, []);
     
-    // Create player with stable source that NEVER changes
+    // Create player with stable source that NEVER changes (only for video posts)
     // This is the key - once created, the source is locked forever for this video
-    const player = useVideoPlayer(videoSource.current || '', playerConfigCallback);
+    const player = !isImagePost ? useVideoPlayer(videoSource.current || '', playerConfigCallback) : null;
     
     // Update player ref
     useEffect(() => {
@@ -1258,9 +1404,9 @@ useEffect(() => {
       }
     }, [player, index]);
     
-    // Get video dimensions
+    // Get video dimensions (only for video posts)
     useEffect(() => {
-      if (!player || !videoSource.current) return;
+      if (isImagePost || !player || !videoSource) return;
 
       const checkDimensions = () => {
         try {
@@ -1316,9 +1462,9 @@ useEffect(() => {
       };
     }, [player]);
     
-    // Simple play/pause handler - no complex logic
+    // Simple play/pause handler - no complex logic (only for video posts)
     useEffect(() => {
-      if (!player || !videoSource.current) return;
+      if (isImagePost || !player || !videoSource.current) return;
       
       const isActive = index === currentVideoIndex && isFocused;
       const shouldPlay = isActive && !isManuallyPausedRef.current && !isPlaying;
@@ -1348,6 +1494,9 @@ useEffect(() => {
     }, [player, index, currentVideoIndex, isFocused, isPlaying]);
 
     const togglePlayPause = () => {
+      // Skip for image posts
+      if (isImagePost) return;
+      
       try {
         const currentPlayer = playerRef.current;
         if (!currentPlayer) return;
@@ -1436,10 +1585,24 @@ useEffect(() => {
           });
 
           if (response.ok) {
-            const data = await response.json();
-            if (data.likes !== undefined) {
-              setLikesCount(formatNumber(data.likes));
+            const responseData = await response.json();
+            // New response format: { status: "created", data: { likes, saves, votes } }
+            if (responseData.data) {
+              // Update all counts from the response
+              if (responseData.data.likes !== undefined) {
+                setLikesCount(formatNumber(responseData.data.likes));
+              }
+              if (responseData.data.saves !== undefined) {
+                setSavesCount(formatNumber(responseData.data.saves));
+              }
+              if (responseData.data.votes !== undefined) {
+                setVotesCount(formatNumber(responseData.data.votes));
+              }
+            } else if (responseData.likes !== undefined) {
+              // Fallback for old response format
+              setLikesCount(formatNumber(responseData.likes));
             } else {
+              // Fallback: increment likes count
               const currentCount = parseFormattedNumber(likesCount);
               setLikesCount(formatNumber(currentCount + 1));
             }
@@ -1455,9 +1618,25 @@ useEffect(() => {
           });
 
           if (response.ok) {
-            const currentCount = parseFormattedNumber(likesCount);
-            if (currentCount > 0) {
-              setLikesCount(formatNumber(currentCount - 1));
+            const responseData = await response.json();
+            // Check if DELETE also returns the new format
+            if (responseData.data) {
+              // Update all counts from the response
+              if (responseData.data.likes !== undefined) {
+                setLikesCount(formatNumber(responseData.data.likes));
+              }
+              if (responseData.data.saves !== undefined) {
+                setSavesCount(formatNumber(responseData.data.saves));
+              }
+              if (responseData.data.votes !== undefined) {
+                setVotesCount(formatNumber(responseData.data.votes));
+              }
+            } else {
+              // Fallback: decrement likes count
+              const currentCount = parseFormattedNumber(likesCount);
+              if (currentCount > 0) {
+                setLikesCount(formatNumber(currentCount - 1));
+              }
             }
           } else {
             setIsLiked(!newLikedState);
@@ -1827,23 +2006,100 @@ useEffect(() => {
         >
           <View style={StyleSheet.absoluteFill}>
         <View style={styles.videoWrapper} pointerEvents="box-none">
-          {videoSource.current && player ? (
-            <VideoView
-              player={player}
-              style={styles.video}
-              contentFit="cover"
-              nativeControls={false}
-              allowsFullscreen={false}
-              allowsPictureInPicture={false}
-            />
-          ) : (
-            <View style={styles.video} />
-          )}
-
-          {!isPlaying && (
-            <View style={styles.playIconOverlay} pointerEvents="none">
-              <Ionicons name="play" size={80} color="rgba(255,255,255,0.9)" />
+          {item.mediaType === 'image' && item.images && item.images.length > 0 ? (
+            // Image carousel
+            <View style={styles.imageCarouselContainer}>
+              <FlatList
+                ref={imageCarouselRef}
+                data={item.images}
+                horizontal
+                pagingEnabled
+                showsHorizontalScrollIndicator={false}
+                keyExtractor={(img, idx) => `${item.id}-img-${idx}`}
+                onScroll={(event) => {
+                  const offsetX = event.nativeEvent.contentOffset.x;
+                  const index = Math.round(offsetX / width);
+                  setCurrentImageIndex(index);
+                }}
+                scrollEventThrottle={16}
+                onScrollBeginDrag={(e) => {
+                  // Track scroll start position
+                  imageScrollStartX.current = e.nativeEvent.contentOffset.x;
+                }}
+                onScrollEndDrag={(e) => {
+                  if (imageScrollStartX.current !== null && item.images) {
+                    const scrollEndX = e.nativeEvent.contentOffset.x;
+                    const scrollStartIndex = Math.round(imageScrollStartX.current / width);
+                    const scrollEndIndex = Math.round(scrollEndX / width);
+                    
+                    // Check if user tried to swipe but FlatList couldn't scroll (at boundary)
+                    // This happens when the index didn't change after the drag
+                    if (scrollStartIndex === scrollEndIndex) {
+                      // User is at a boundary and tried to swipe beyond it
+                      if (scrollStartIndex === item.images.length - 1) {
+                        // At last image, check if they tried to swipe left
+                        const scrollDiff = scrollEndX - imageScrollStartX.current;
+                        if (scrollDiff < -30) {
+                          // Swiped left at last image - navigate to profile
+                          handleProfilePress();
+                        }
+                      } else if (scrollStartIndex === 0) {
+                        // At first image, check if they tried to swipe right
+                        const scrollDiff = scrollEndX - imageScrollStartX.current;
+                        if (scrollDiff > 30) {
+                          // Swiped right at first image - navigate to profile
+                          handleProfilePress();
+                        }
+                      }
+                    }
+                    
+                    imageScrollStartX.current = null;
+                  }
+                }}
+                onMomentumScrollEnd={(e) => {
+                  // Update current index after momentum scroll ends
+                  const offsetX = e.nativeEvent.contentOffset.x;
+                  const index = Math.round(offsetX / width);
+                  setCurrentImageIndex(index);
+                }}
+                renderItem={({ item: imageUrl }) => (
+                  <View style={styles.imageSlide}>
+                    <Image
+                      source={{ uri: imageUrl }}
+                      style={styles.carouselImage}
+                      resizeMode="contain"
+                    />
+                  </View>
+                )}
+                getItemLayout={(data, index) => ({
+                  length: width,
+                  offset: width * index,
+                  index,
+                })}
+              />
             </View>
+          ) : (
+            // Video player
+            <>
+              {videoSource.current && player ? (
+                <VideoView
+                  player={player}
+                  style={styles.video}
+                  contentFit="cover"
+                  nativeControls={false}
+                  allowsFullscreen={false}
+                  allowsPictureInPicture={false}
+                />
+              ) : (
+                <View style={styles.video} />
+              )}
+
+              {!isPlaying && (
+                <View style={styles.playIconOverlay} pointerEvents="none">
+                  <Ionicons name="play" size={80} color="rgba(255,255,255,0.9)" />
+                </View>
+              )}
+            </>
           )}
         </View>
 
@@ -1865,9 +2121,12 @@ useEffect(() => {
                   )}
                 </View>
               </Pressable>
-              <View style={styles.followButton}>
-                <Ionicons name="add" size={16} color="#fff" />
-              </View>
+              {/* Only show follow button if not followed and not current user's own post */}
+              {!item.followed && currentUserUsername && item.user_name !== currentUserUsername && (
+                <View style={styles.followButton}>
+                  <Ionicons name="add" size={16} color="#fff" />
+                </View>
+              )}
             </View>
 
             <View style={styles.actionButtons}>
@@ -1915,6 +2174,20 @@ useEffect(() => {
           </View>
 
           <View style={[styles.bottomContent, { bottom: navBarHeight }]} pointerEvents="box-none">
+            {/* Image indicator - positioned above username */}
+            {item.mediaType === 'image' && item.images && item.images.length > 1 && (
+              <View style={styles.imageIndicatorContainer}>
+                {item.images.map((_, idx) => (
+                  <View
+                    key={idx}
+                    style={[
+                      styles.imageIndicator,
+                      currentImageIndex === idx && styles.imageIndicatorActive,
+                    ]}
+                  />
+                ))}
+              </View>
+            )}
             <View style={styles.userInfo}>
               <Pressable onPress={handleProfilePress}>
                 <Text style={styles.username}>{item.username}</Text>
@@ -2681,6 +2954,38 @@ const styles = StyleSheet.create({
   emptyText: {
     color: '#fff',
     fontSize: 16,
+  },
+  imageCarouselContainer: {
+    width: '100%',
+    height: '100%',
+    backgroundColor: '#000',
+  },
+  imageSlide: {
+    width: width,
+    height: '100%',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  carouselImage: {
+    width: '100%',
+    height: '100%',
+  },
+  imageIndicatorContainer: {
+    marginBottom: 8, // Space above username
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 8,
+  },
+  imageIndicator: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: 'rgba(255, 255, 255, 0.4)',
+  },
+  imageIndicatorActive: {
+    backgroundColor: '#fff',
+    width: 20,
   },
   commentsLoadingContainer: {
     paddingVertical: 40,
