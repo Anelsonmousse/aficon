@@ -24,6 +24,7 @@ export default function Username() {
   const countryName = params.countryName as string;
   const dialCode = params.dialCode as string;
   const phoneNumber = params.phoneNumber as string;
+  const address = params.address as string;
   const dob = params.dob as string;
 
   const dynamicStyles = {
@@ -135,6 +136,7 @@ export default function Username() {
           countryName,
           dialCode,
           phoneNumber,
+          address,
           dob,
         },
       });

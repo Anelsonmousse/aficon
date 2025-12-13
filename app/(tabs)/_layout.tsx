@@ -1,14 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Tabs, usePathname, useRouter, useSegments } from 'expo-router';
-import React, { useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { HapticTab } from '@/components/haptic-tab';
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useRefresh } from '@/contexts/RefreshContext';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 
 function CreateTabButton(props: any) {
   const router = useRouter();
@@ -129,12 +129,11 @@ export default function TabLayout() {
                 />
               </View>
               <View style={styles.plusButton}>
-                <Ionicons name="add" size={Platform.OS === 'ios' ? 28 : 22} color="#fff" />
+                <Ionicons name="add" size={Platform.OS === 'ios' ? 24 : 20} color="#fff" />
               </View>
             </View>
           ),
           tabBarButton: CreateTabButton,
-          tabBarStyle: { position: 'absolute', display: 'none' },
         }}
       />
       <Tabs.Screen
@@ -163,22 +162,22 @@ const styles = StyleSheet.create({
   },
   glowContainer: {
     position: 'absolute',
-    width: Platform.OS === 'ios' ? 70 : 60,
-    height: Platform.OS === 'ios' ? 70 : 60,
-    borderRadius: Platform.OS === 'ios' ? 35 : 30,
+    width: Platform.OS === 'ios' ? 50 : 45,
+    height: Platform.OS === 'ios' ? 50 : 45,
+    borderRadius: Platform.OS === 'ios' ? 25 : 22.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
   glowGradient: {
     width: '100%',
     height: '100%',
-    borderRadius: Platform.OS === 'ios' ? 35 : 30,
+    borderRadius: Platform.OS === 'ios' ? 25 : 22.5,
     opacity: 0.6,
   },
   plusButton: {
-    width: Platform.OS === 'ios' ? 60 : 50,
-    height: Platform.OS === 'ios' ? 60 : 50,
-    borderRadius: Platform.OS === 'ios' ? 30 : 25,
+    width: Platform.OS === 'ios' ? 44 : 40,
+    height: Platform.OS === 'ios' ? 44 : 40,
+    borderRadius: Platform.OS === 'ios' ? 22 : 20,
     backgroundColor: '#000',
     alignItems: 'center',
     justifyContent: 'center',

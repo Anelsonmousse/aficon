@@ -72,6 +72,7 @@ export default function CountryPhoneScreen() {
   
   const [selectedCountry, setSelectedCountry] = useState(countries[0]);
   const [phoneNumber, setPhoneNumber] = useState('');
+  const [address, setAddress] = useState('');
   const [showCountryPicker, setShowCountryPicker] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -126,6 +127,7 @@ export default function CountryPhoneScreen() {
           countryName: selectedCountry.name,
           dialCode: selectedCountry.dialCode,
           phoneNumber: phoneNumber.trim(),
+          address: address.trim(),
           dob,
         },
       });
@@ -217,6 +219,21 @@ export default function CountryPhoneScreen() {
                 keyboardType="phone-pad"
               />
             </View>
+          </View>
+
+          {/* Address Input */}
+          <View style={styles.inputWrapper}>
+            <Text style={[styles.label, dynamicStyles.label]}>Address</Text>
+            <TextInput
+              style={[styles.phoneInput, dynamicStyles.phoneInput, { paddingVertical: 16 }]}
+              placeholder="Enter your address"
+              placeholderTextColor={isDark ? '#666' : '#999'}
+              value={address}
+              onChangeText={setAddress}
+              multiline
+              numberOfLines={3}
+              textAlignVertical="top"
+            />
           </View>
 
           <TouchableOpacity
