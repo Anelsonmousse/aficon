@@ -150,88 +150,154 @@ export default function ProfileScreen() {
     };
   }, [router]);
 
-  // Fetch user data from API
-  useEffect(() => {
-    const fetchUserData = async () => {
-      try {
-        const accessToken = await AsyncStorage.getItem('accessToken');
-        const refreshToken = await AsyncStorage.getItem('refreshToken');
-        
-        // Console log tokens for debugging
-        console.log('Access Token:', accessToken);
-        console.log('Refresh Token:', refreshToken);
-        
-        if (!accessToken) {
-          console.log('No access token found');
+  // Function to fetch user data (reusable for interval)
+  const fetchUserData = useCallback(async (isInitialLoad: boolean = false) => {
+    try {
+      const accessToken = await AsyncStorage.getItem('accessToken');
+      const refreshToken = await AsyncStorage.getItem('refreshToken');
+      
+      if (isInitialLoad) {
+        // Console log tokens for debugging only on initial load
+        console.log('[PROFILE] Initial Load - Access Token:', accessToken);
+        console.log('[PROFILE] Initial Load - Refresh Token:', refreshToken);
+      }
+      
+      if (!accessToken) {
+        console.log('[PROFILE] No access token found');
+        if (isInitialLoad) {
           setIsLoadingUser(false);
+        }
+        return;
+      }
+
+      const response = await fetchWithAuth(buildApiUrl('/user/me/'), {
+        method: 'GET',
+        headers: {
+          'accept': 'application/json',
+        },
+      });
+
+      const data = await response.json();
+
+      // Console log the response
+      console.log('[PROFILE] User Data Response:', {
+        status: response.status,
+        statusText: response.statusText,
+        ok: response.ok,
+        data: data,
+      });
+
+      // Handle 403 Forbidden - token refresh should be handled by fetchWithAuth
+      if (response.status === 403) {
+        console.log('[PROFILE] Received 403 - Token refresh should be handled by fetchWithAuth');
+        // fetchWithAuth should have already attempted token refresh
+        // If still 403, it means refresh token is also invalid
+        if (isInitialLoad) {
+          setIsLoadingUser(false);
+        }
+        return;
+      }
+
+      if (response.ok) {
+        // Check if user_name is null - if so, navigate to birthday to complete profile
+        if (!data.user_name || data.user_name === null) {
+          if (isInitialLoad) {
+            setIsLoadingUser(false);
+            router.replace('/auth/birthday');
+          }
           return;
         }
 
-        const response = await fetchWithAuth(buildApiUrl('/user/me/'), {
-          method: 'GET',
-          headers: {
-            'accept': 'application/json',
-          },
-        });
-
-        const data = await response.json();
-
-        if (response.ok) {
-          // Check if user_name is null - if so, navigate to birthday to complete profile
-          if (!data.user_name || data.user_name === null) {
-            setIsLoadingUser(false);
-            router.replace('/auth/birthday');
-            return;
+        // Combine first_name and last_name for displayName
+        const displayName = data.first_name && data.last_name 
+          ? `${data.first_name} ${data.last_name}`.trim()
+          : data.first_name || data.last_name || 'User';
+        
+        // Build profile picture URL if available
+        const profilePictureUrl = data.profile_picture 
+          ? buildStorageUrl(data.profile_picture)
+          : undefined;
+        
+        // Format numbers for display (convert to string with K/M suffix if needed)
+        const formatNumber = (num: number): string => {
+          if (num >= 1000000) {
+            return `${(num / 1000000).toFixed(1)}M`;
+          } else if (num >= 1000) {
+            return `${(num / 1000).toFixed(1)}K`;
           }
+          return num.toString();
+        };
 
-          // Combine first_name and last_name for displayName
-          const displayName = data.first_name && data.last_name 
-            ? `${data.first_name} ${data.last_name}`.trim()
-            : data.first_name || data.last_name || 'User';
-          
-          // Build profile picture URL if available
-          const profilePictureUrl = data.profile_picture 
-            ? buildStorageUrl(data.profile_picture)
-            : undefined;
-          
-          // Format numbers for display (convert to string with K/M suffix if needed)
-          const formatNumber = (num: number): string => {
-            if (num >= 1000000) {
-              return `${(num / 1000000).toFixed(1)}M`;
-            } else if (num >= 1000) {
-              return `${(num / 1000).toFixed(1)}K`;
-            }
-            return num.toString();
-          };
-
-          setUserData(prevData => ({
-            id: data.id || 0,
-            username: data.user_name || '',
-            displayName: displayName,
-            profilePicture: profilePictureUrl,
-            bio: prevData.bio, // Keep existing bio or you can add a bio field from API if available
-            followers: formatNumber(data.followers || 0),
-            following: formatNumber(data.following || 0),
-            likes: formatNumber(data.likes || 0),
-            videos: data.videos || 0,
-            isFollowing: false,
-            isPrivate: false,
-          }));
-        } else {
-          console.error('Failed to fetch user data:', data);
+        setUserData(prevData => ({
+          id: data.id || 0,
+          username: data.user_name || '',
+          displayName: displayName,
+          profilePicture: profilePictureUrl,
+          bio: data.bio || prevData.bio || '',
+          followers: formatNumber(data.followers || 0),
+          following: formatNumber(data.following || 0),
+          likes: formatNumber(data.likes || 0),
+          videos: data.videos || 0,
+          isFollowing: false,
+          isPrivate: false,
+        }));
+      } else {
+        console.error('[PROFILE] Failed to fetch user data:', {
+          status: response.status,
+          statusText: response.statusText,
+          data: data,
+        });
+        if (isInitialLoad) {
+          setIsLoadingUser(false);
         }
-      } catch (error) {
-        console.error('Error fetching user data:', error);
-      } finally {
+      }
+    } catch (error) {
+      console.error('[PROFILE] Error fetching user data:', error);
+      if (isInitialLoad) {
         setIsLoadingUser(false);
+      }
+    } finally {
+      if (isInitialLoad) {
         isFirstLoad.current = false;
       }
-    };
+    }
+  }, [router]);
 
-    fetchUserData();
+  // Initial fetch on mount
+  useEffect(() => {
+    fetchUserData(true);
+  }, [fetchUserData]);
+
+  // Quietly refresh posts without showing loader
+  const refreshPostsQuietly = useCallback(async () => {
+    await fetchUserPosts(0, false, false);
   }, []);
 
-  // Refresh user data quietly when screen comes into focus (after first load)
+  // Set up interval to fetch user data every 10 seconds while on profile page
+  useFocusEffect(
+    useCallback(() => {
+      // Initial fetch when page comes into focus (if not first load)
+      if (!isFirstLoad.current) {
+        fetchUserData(false);
+        // Also refresh posts quietly
+        refreshPostsQuietly();
+      }
+
+      // Set up interval to fetch every 10 seconds
+      const intervalId = setInterval(() => {
+        console.log('[PROFILE] Interval: Fetching user data...');
+        fetchUserData(false);
+      }, 10000); // 10 seconds
+
+      // Cleanup interval when page loses focus or component unmounts
+      return () => {
+        console.log('[PROFILE] Clearing interval');
+        clearInterval(intervalId);
+      };
+    }, [fetchUserData, refreshPostsQuietly])
+  );
+
+  // Refresh posts quietly when screen comes into focus (after first load)
   useFocusEffect(
     useCallback(() => {
       // Skip on first load - that's handled by useEffect above
@@ -239,69 +305,9 @@ export default function ProfileScreen() {
         return;
       }
 
-      // Silently refresh user data without showing loading
-      const refreshUserDataQuietly = async () => {
-        try {
-          const accessToken = await AsyncStorage.getItem('accessToken');
-          
-          if (!accessToken) {
-            return;
-          }
-
-          const response = await fetchWithAuth(buildApiUrl('/user/me/'), {
-            method: 'GET',
-            headers: {
-              'accept': 'application/json',
-            },
-          });
-
-          const data = await response.json();
-
-          if (response.ok) {
-            // Check if user_name is null - if so, navigate to birthday to complete profile
-            if (!data.user_name || data.user_name === null) {
-              router.replace('/auth/birthday');
-              return;
-            }
-
-            const displayName = data.first_name && data.last_name 
-              ? `${data.first_name} ${data.last_name}`.trim()
-              : data.first_name || data.last_name || 'User';
-            
-            const profilePictureUrl = data.profile_picture 
-              ? buildStorageUrl(data.profile_picture)
-              : undefined;
-            
-            // Format numbers for display (convert to string with K/M suffix if needed)
-            const formatNumber = (num: number): string => {
-              if (num >= 1000000) {
-                return `${(num / 1000000).toFixed(1)}M`;
-              } else if (num >= 1000) {
-                return `${(num / 1000).toFixed(1)}K`;
-              }
-              return num.toString();
-            };
-
-            setUserData(prevData => ({
-              ...prevData,
-              username: data.user_name || '',
-              displayName: displayName,
-              profilePicture: profilePictureUrl,
-              followers: formatNumber(data.followers || 0),
-              following: formatNumber(data.following || 0),
-              likes: formatNumber(data.likes || 0),
-              videos: data.videos || 0,
-            }));
-          }
-        } catch (error) {
-          // Silently handle errors - don't show loading or errors
-        }
-      };
-
-      refreshUserDataQuietly();
       // Also refresh posts quietly
       refreshPostsQuietly();
-    }, [router])
+    }, [])
   );
 
   // Fetch user posts
@@ -413,11 +419,6 @@ export default function ProfileScreen() {
     }
   };
 
-  // Quietly refresh posts without showing loader
-  const refreshPostsQuietly = async () => {
-    await fetchUserPosts(0, false, false);
-  };
-
   // Load more posts when scrolling
   const loadMorePosts = () => {
     if (hasMorePosts && !isLoadingPosts) {
@@ -467,6 +468,7 @@ export default function ProfileScreen() {
           username: data.user_name || '',
           displayName: displayName,
           profilePicture: profilePictureUrl,
+          bio: data.bio || prevData.bio || 'Digital Creator 🎬\nFollow for daily content!\n📧: contact@example.com',
           followers: formatNumber(data.followers || 0),
           following: formatNumber(data.following || 0),
           likes: formatNumber(data.likes || 0),
@@ -871,18 +873,12 @@ export default function ProfileScreen() {
         <View style={[styles.header, dynamicStyles.header]}>
           <View style={styles.headerTop}>
             <View style={styles.userHeader}>
-              {isLoadingUser ? (
-                <ActivityIndicator size="small" color={isDark ? '#fff' : '#000'} />
-              ) : (
-                <>
-                  <Text style={[styles.headerUsername, dynamicStyles.headerUsername]}>
-                    {userData.username ? `@${userData.username}` : '@user'}
-                  </Text>
-                  <View style={styles.verificationBadge}>
-                    <Ionicons name="checkmark-circle" size={16} color="#20D5EC" />
-                  </View>
-                </>
-              )}
+              <Text style={[styles.headerUsername, dynamicStyles.headerUsername]}>
+                {userData.username ? `@${userData.username}` : '@user'}
+              </Text>
+              <View style={styles.verificationBadge}>
+                <Ionicons name="checkmark-circle" size={16} color="#20D5EC" />
+              </View>
             </View>
             <Pressable style={styles.menuButton} onPress={() => setShowMenuModal(true)}>
               <Ionicons name="ellipsis-horizontal" size={24} color={isDark ? '#fff' : '#000'} />
@@ -902,27 +898,19 @@ export default function ProfileScreen() {
                 }
               }}
             >
-              {isLoadingUser ? (
-                <ActivityIndicator size="large" color={isDark ? '#fff' : '#000'} />
-              ) : (
-                <Image 
-                  source={{ 
-                    uri: userData.profilePicture || 'https://picsum.photos/200/200?random=profile' 
-                  }}
-                  style={styles.profileImage}
-                />
-              )}
+              <Image 
+                source={{ 
+                  uri: userData.profilePicture || 'https://picsum.photos/200/200?random=profile' 
+                }}
+                style={styles.profileImage}
+              />
             </Pressable>
           </View>
 
           {/* Display Name */}
-          {isLoadingUser ? (
-            <ActivityIndicator size="small" color={isDark ? '#fff' : '#000'} style={{ marginBottom: 20 }} />
-          ) : (
-            <Text style={[styles.displayName, dynamicStyles.displayName]}>
-              {userData.displayName || 'User'}
-            </Text>
-          )}
+          <Text style={[styles.displayName, dynamicStyles.displayName]}>
+            {userData.displayName || 'User'}
+          </Text>
 
           {/* Stats Cards - Modern Card Design */}
           <View style={styles.statsCardsContainer}>

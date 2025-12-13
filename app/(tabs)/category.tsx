@@ -124,9 +124,13 @@ export default function CategoryScreen() {
           { marginRight: index % 2 === 0 ? 8 : 0 }
         ]}
         onPress={() => {
-          // Navigate to category videos page
-          // TODO: Create category detail page
-          console.log('Navigate to category:', item.id, item.name);
+          router.push({
+            pathname: '/category-videos',
+            params: {
+              categoryId: item.id.toString(),
+              categoryName: item.name,
+            },
+          });
         }}
       >
         {videoUrl ? (

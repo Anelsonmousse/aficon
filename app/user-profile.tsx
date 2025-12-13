@@ -71,6 +71,7 @@ interface UserData {
   username: string;
   displayName: string;
   bio: string;
+  website?: string;
   followers: string;
   following: string;
   likes: string;
@@ -307,11 +308,18 @@ export default function UserProfileScreen() {
             ? buildStorageUrl(data.profile_picture)
             : undefined;
           
+          // Debug: Log profile picture URL
+          if (data.profile_picture) {
+            console.log('Profile picture path:', data.profile_picture);
+            console.log('Profile picture URL:', profilePictureUrl);
+          }
+          
           setUserData({
             id: data.id.toString(),
             username: data.user_name || username || 'user',
             displayName: displayName,
-            bio: '', // Bio field not in API response, can be added later
+            bio: data.bio || '',
+            website: data.website || undefined,
             followers: formatNumber(data.followers || 0),
             following: formatNumber(data.following || 0),
             likes: formatNumber(data.likes || 0),
@@ -563,6 +571,7 @@ export default function UserProfileScreen() {
     statCardNumber: { color: isDark ? '#fff' : '#000' },
     statCardLabel: { color: isDark ? '#999' : '#666' },
     bio: { color: isDark ? '#ccc' : '#333' },
+    website: { color: isDark ? '#20D5EC' : '#20D5EC' },
     highlightLabel: { color: isDark ? '#999' : '#666' },
     tabContainer: { 
       borderBottomColor: isDark ? '#333' : '#f0f0f0',
@@ -637,6 +646,10 @@ export default function UserProfileScreen() {
                       : require('../assets/images/User.png')
                   }
                   style={styles.profileImage}
+                  onError={(error) => {
+                    console.log('Profile picture load error:', error.nativeEvent.error);
+                    console.log('Profile picture URL:', userData.profilePicture);
+                  }}
                 />
                 {userData.isPrivate && (
                   <View style={styles.privateBadge}>
@@ -652,31 +665,49 @@ export default function UserProfileScreen() {
             {/* Stats Cards - Modern Card Design */}
             <View style={styles.statsCardsContainer}>
               <View style={[styles.statCard, dynamicStyles.statCard]}>
-                <Ionicons name="videocam" size={20} color="#20D5EC" />
+                <Ionicons name="videocam" size={Platform.OS === 'android' ? 16 : 20} color="#20D5EC" />
                 <Text style={[styles.statCardNumber, dynamicStyles.statCardNumber]}>{userData.videos}</Text>
                 <Text style={[styles.statCardLabel, dynamicStyles.statCardLabel]}>Videos</Text>
               </View>
               <View style={[styles.statCard, dynamicStyles.statCard]}>
-                <Ionicons name="people" size={20} color="#20D5EC" />
+                <Ionicons name="people" size={Platform.OS === 'android' ? 16 : 20} color="#20D5EC" />
                 <Text style={[styles.statCardNumber, dynamicStyles.statCardNumber]}>{userData.followers}</Text>
                 <Text style={[styles.statCardLabel, dynamicStyles.statCardLabel]}>Followers</Text>
               </View>
               <View style={[styles.statCard, dynamicStyles.statCard]}>
-                <Ionicons name="person-add" size={20} color="#20D5EC" />
+                <Ionicons name="person-add" size={Platform.OS === 'android' ? 16 : 20} color="#20D5EC" />
                 <Text style={[styles.statCardNumber, dynamicStyles.statCardNumber]}>{userData.following}</Text>
                 <Text style={[styles.statCardLabel, dynamicStyles.statCardLabel]}>Following</Text>
               </View>
               <View style={[styles.statCard, dynamicStyles.statCard]}>
-                <Ionicons name="heart" size={20} color="#20D5EC" />
+                <Ionicons name="heart" size={Platform.OS === 'android' ? 16 : 20} color="#20D5EC" />
                 <Text style={[styles.statCardNumber, dynamicStyles.statCardNumber]}>{userData.likes}</Text>
                 <Text style={[styles.statCardLabel, dynamicStyles.statCardLabel]}>Likes</Text>
               </View>
             </View>
 
             {/* Bio Section */}
-            <View style={styles.bioSection}>
-              <Text style={[styles.bio, dynamicStyles.bio]}>{userData.bio}</Text>
-            </View>
+            {(userData.bio || userData.website) && (
+              <View style={styles.bioSection}>
+                {userData.bio && (
+                  <Text style={[styles.bio, dynamicStyles.bio]}>{userData.bio}</Text>
+                )}
+                {userData.website && (
+                  <Pressable 
+                    style={userData.bio ? styles.websiteContainer : undefined}
+                    onPress={() => {
+                      // Open website in browser
+                      const url = userData.website!.startsWith('http') 
+                        ? userData.website! 
+                        : `https://${userData.website}`;
+                      // You can use Linking.openURL(url) here if needed
+                    }}
+                  >
+                    <Text style={[styles.website, dynamicStyles.website]}>{userData.website}</Text>
+                  </Pressable>
+                )}
+              </View>
+            )}
 
             {/* Follow and Subscribe Buttons */}
             <View style={styles.actionButtonsContainer}>
@@ -714,26 +745,6 @@ export default function UserProfileScreen() {
                 />
               </Pressable>
             </View>
-
-            {/* Highlights Section - Keep as is */}
-            <ScrollView 
-              horizontal 
-              showsHorizontalScrollIndicator={false}
-              style={styles.highlightsContainer}
-              contentContainerStyle={styles.highlightsContentContainer}
-            >
-              {[1, 2, 3].map((item) => (
-                <Pressable key={item} style={styles.highlightItem}>
-                  <View style={styles.highlightCircle}>
-                    <Image 
-                      source={{ uri: `https://picsum.photos/100/100?random=highlight${item}` }}
-                      style={styles.highlightImage}
-                    />
-                  </View>
-                  <Text style={[styles.highlightLabel, dynamicStyles.highlightLabel]}>Trip {item}</Text>
-                </Pressable>
-              ))}
-            </ScrollView>
           </View>
 
           {/* Tab Navigation */}
@@ -879,27 +890,27 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     width: '100%',
     justifyContent: 'space-between',
-    marginBottom: 24,
-    gap: 8,
+    marginBottom: Platform.OS === 'android' ? 20 : 24,
+    gap: Platform.OS === 'android' ? 6 : 8,
   },
   statCard: {
     flex: 1,
     backgroundColor: '#f8f9fa',
-    borderRadius: 12,
-    padding: 16,
+    borderRadius: Platform.OS === 'android' ? 10 : 12,
+    padding: Platform.OS === 'android' ? 10 : 16,
     alignItems: 'center',
     borderWidth: 1,
     borderColor: '#e9ecef',
   },
   statCardNumber: {
-    fontSize: 18,
+    fontSize: Platform.OS === 'android' ? 14 : 18,
     fontWeight: '700',
     color: '#000',
-    marginTop: 8,
-    marginBottom: 4,
+    marginTop: Platform.OS === 'android' ? 6 : 8,
+    marginBottom: Platform.OS === 'android' ? 2 : 4,
   },
   statCardLabel: {
-    fontSize: 11,
+    fontSize: Platform.OS === 'android' ? 9 : 11,
     color: '#666',
     fontWeight: '500',
   },
@@ -913,6 +924,16 @@ const styles = StyleSheet.create({
     color: '#333',
     lineHeight: 20,
     textAlign: 'center',
+  },
+  websiteContainer: {
+    marginTop: 8,
+  },
+  website: {
+    fontSize: 14,
+    color: '#20D5EC',
+    textAlign: 'center',
+    textDecorationLine: 'underline',
+    fontWeight: '500',
   },
   actionButtonsContainer: {
     flexDirection: 'row',

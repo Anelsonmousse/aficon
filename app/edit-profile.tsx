@@ -56,8 +56,8 @@ export default function EditProfileScreen() {
             : data.first_name || data.last_name || '');
           setUsername(data.user_name || '');
           setEmail(data.email || '');
-          setBio(''); // Bio not in API response, can be added later
-          setWebsite(''); // Website not in API response, can be added later
+          setBio(data.bio || '');
+          setWebsite(data.website || '');
           
           // Set profile image
           if (data.profile_picture) {
@@ -196,9 +196,13 @@ export default function EditProfileScreen() {
         last_name: lastNameValue,
       };
 
-      // Only include fields that have values
+      // Add bio and website if they have values
       if (bio.trim()) {
-        // Note: bio might not be in the API, adjust if needed
+        requestBody.bio = bio.trim();
+      }
+      
+      if (website.trim()) {
+        requestBody.website = website.trim();
       }
 
       // Make API call to update profile

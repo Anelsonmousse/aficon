@@ -129,7 +129,7 @@ export default function TabLayout() {
                 />
               </View>
               <View style={styles.plusButton}>
-                <Ionicons name="add" size={Platform.OS === 'ios' ? 34 : 26} color="#fff" />
+                <Ionicons name="add" size={Platform.OS === 'ios' ? 28 : 22} color="#fff" />
               </View>
             </View>
           ),

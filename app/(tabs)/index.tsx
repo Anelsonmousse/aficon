@@ -285,13 +285,28 @@ export default function HomeScreen() {
       // Fetch posts quietly without showing loader
       const fetchPostsQuietly = async (offset: number = 0) => {
         try {
-          const url = `${buildApiUrl('api/activites/posts/open/')}?limit=4&offset=${offset}`;
-          const response = await fetch(url, {
-            method: 'GET',
-            headers: {
-              'accept': 'application/json',
-            },
-          });
+          // Check if user has access token - use authenticated endpoint if available
+          const accessToken = await AsyncStorage.getItem('accessToken');
+          const endpoint = accessToken 
+            ? 'api/activites/posts/' 
+            : 'api/activites/posts/open/';
+          
+          const url = `${buildApiUrl(endpoint)}?limit=6&offset=${offset}`;
+          console.log(`[POSTS] Using ${accessToken ? 'AUTHENTICATED' : 'PUBLIC/OPEN'} endpoint (quietly):`, url);
+          
+          const response = accessToken
+            ? await fetchWithAuth(url, {
+                method: 'GET',
+                headers: {
+                  'accept': 'application/json',
+                },
+              })
+            : await fetch(url, {
+                method: 'GET',
+                headers: {
+                  'accept': 'application/json',
+                },
+              });
 
           const data: PostsResponse = await response.json();
 
@@ -318,9 +333,9 @@ export default function HomeScreen() {
                   votes: formatNumber(post.votes),
                   music: 'Original Sound',
                   profilePicture: post.user_info.profile_picture ? buildStorageUrl(post.user_info.profile_picture) : undefined,
-                  liked: false,
-                  saved: false,
-                  voted: false,
+                  liked: post.liked || false,
+                  saved: post.saved || false,
+                  voted: post.voted || false,
                   followed: post.followed || false,
                   mediaType: 'image' as const,
                   images: imageUrls,
@@ -347,9 +362,9 @@ export default function HomeScreen() {
                   votes: formatNumber(post.votes),
                   music: 'Original Sound',
                   profilePicture: post.user_info.profile_picture ? buildStorageUrl(post.user_info.profile_picture) : undefined,
-                  liked: false,
-                  saved: false,
-                  voted: false,
+                  liked: post.liked || false,
+                  saved: post.saved || false,
+                  voted: post.voted || false,
                   followed: post.followed || false,
                   mediaType: 'video' as const,
                 };
@@ -357,8 +372,9 @@ export default function HomeScreen() {
             });
 
             setVideoData(mappedVideos);
-            setPostsOffset(offset + mappedVideos.length);
-            setHasMorePosts(mappedVideos.length === 4);
+            // Offset increments by 6 (limit) for next page
+            setPostsOffset(offset + 6);
+            setHasMorePosts(mappedVideos.length === 6);
           }
         } catch (error) {
           // Silently handle errors
@@ -380,6 +396,7 @@ export default function HomeScreen() {
   useEffect(() => {
     fetchPosts(0, false);
   }, []);
+
 
   // Pause all videos when screen loses focus, resume when it gains focus
   useFocusEffect(
@@ -421,18 +438,39 @@ export default function HomeScreen() {
 
   const [postsOffset, setPostsOffset] = useState(0);
   const [hasMorePosts, setHasMorePosts] = useState(true);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
 
   const fetchPosts = async (offset: number = 0, append: boolean = false) => {
     try {
-      setIsLoadingVideos(true);
+      // Only show main loading indicator on initial load (not when appending)
+      if (!append) {
+        setIsLoadingVideos(true);
+      } else {
+        setIsLoadingMore(true);
+      }
 
-      const url = `${buildApiUrl('api/activites/posts/open/')}?limit=4&offset=${offset}`;
-      const response = await fetch(url, {
-        method: 'GET',
-        headers: {
-          'accept': 'application/json',
-        },
-      });
+      // Check if user has access token - use authenticated endpoint if available
+      const accessToken = await AsyncStorage.getItem('accessToken');
+      const endpoint = accessToken 
+        ? 'api/activites/posts/' 
+        : 'api/activites/posts/open/';
+      
+      const url = `${buildApiUrl(endpoint)}?limit=6&offset=${offset}`;
+      console.log(`[POSTS] Using ${accessToken ? 'AUTHENTICATED' : 'PUBLIC/OPEN'} endpoint:`, url);
+      
+      const response = accessToken
+        ? await fetchWithAuth(url, {
+            method: 'GET',
+            headers: {
+              'accept': 'application/json',
+            },
+          })
+        : await fetch(url, {
+            method: 'GET',
+            headers: {
+              'accept': 'application/json',
+            },
+          });
 
       const data: PostsResponse = await response.json();
 
@@ -459,9 +497,9 @@ export default function HomeScreen() {
               votes: formatNumber(post.votes),
               music: 'Original Sound',
               profilePicture: post.user_info.profile_picture ? buildStorageUrl(post.user_info.profile_picture) : undefined,
-              liked: false,
-              saved: false,
-              voted: false,
+              liked: post.liked || false,
+              saved: post.saved || false,
+              voted: post.voted || false,
               followed: post.followed || false,
               mediaType: 'image' as const,
               images: imageUrls,
@@ -487,13 +525,13 @@ export default function HomeScreen() {
               saves: formatNumber(post.saves),
               votes: formatNumber(post.votes),
               music: 'Original Sound',
-              profilePicture: post.user_info.profile_picture ? buildStorageUrl(post.user_info.profile_picture) : undefined,
-              liked: false,
-              saved: false,
-              voted: false,
-              followed: post.followed || false,
-              mediaType: 'video' as const,
-            };
+                  profilePicture: post.user_info.profile_picture ? buildStorageUrl(post.user_info.profile_picture) : undefined,
+                  liked: post.liked || false,
+                  saved: post.saved || false,
+                  voted: post.voted || false,
+                  followed: post.followed || false,
+                  mediaType: 'video' as const,
+                };
           }
         });
 
@@ -504,12 +542,15 @@ export default function HomeScreen() {
         }
 
         // Update offset and check if there are more posts
-        setPostsOffset(offset + mappedVideos.length);
-        setHasMorePosts(mappedVideos.length === 4);
+        // Offset increments by 6 (limit) for next page
+        setPostsOffset(offset + 6);
+        setHasMorePosts(mappedVideos.length === 6);
       }
     } catch (error) {
+      console.error('Error fetching posts:', error);
     } finally {
       setIsLoadingVideos(false);
+      setIsLoadingMore(false);
     }
   };
 
@@ -1212,6 +1253,12 @@ const preloadVideo = async (video: VideoItem, retryCount = 0) => {
     const [votesCount, setVotesCount] = useState(item.votes);
     const [isBookmarked, setIsBookmarked] = useState(item.saved || false);
     const [savesCount, setSavesCount] = useState(item.saves);
+
+    // Sync isVoted state when item.id changes (new video), not when item.voted changes
+    // This prevents resetting state during API calls
+    useEffect(() => {
+      setIsVoted(item.voted || false);
+    }, [item.id]);
     const [showCommentModal, setShowCommentModal] = useState(false);
     const [commentText, setCommentText] = useState('');
     const [comments, setComments] = useState<Comment[]>([]);
@@ -1654,36 +1701,89 @@ useEffect(() => {
           return;
         }
 
-        if (isVoted) {
-          return;
-        }
+        const newVotedState = !isVoted;
+        setIsVoted(newVotedState);
 
-        setIsVoted(true);
+        if (newVotedState) {
+          // Vote (POST) - use new endpoint
+          const response = await fetchWithAuth(
+            buildApiUrl('api/activites/votes/'),
+            {
+              method: 'POST',
+              headers: {
+                'accept': 'application/json',
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                post_id: parseInt(item.id),
+              }),
+            }
+          );
 
-        const response = await fetchWithAuth(buildApiUrl('api/activites/votes/'), {
-          method: 'POST',
-          headers: {
-            'accept': 'application/json',
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            post_id: parseInt(item.id),
-          }),
-        });
-
-        if (response.ok) {
-          const data = await response.json();
-          if (data.votes !== undefined) {
-            setVotesCount(formatNumber(data.votes));
+          if (response.ok) {
+            const responseData = await response.json();
+            console.log('[VOTE] Vote response:', responseData);
+            // New response format: { status: "voted succesfully", data: { likes, saves, votes } }
+            if (responseData.data) {
+              // Update all counts from the response
+              if (responseData.data.likes !== undefined) {
+                setLikesCount(formatNumber(responseData.data.likes));
+              }
+              if (responseData.data.saves !== undefined) {
+                setSavesCount(formatNumber(responseData.data.saves));
+              }
+              if (responseData.data.votes !== undefined) {
+                setVotesCount(formatNumber(responseData.data.votes));
+              }
+            }
           } else {
-            const currentCount = parseFormattedNumber(votesCount);
-            setVotesCount(formatNumber(currentCount + 1));
+            // Revert on error
+            console.log('[VOTE] Vote failed:', response.status);
+            setIsVoted(!newVotedState);
           }
         } else {
-          setIsVoted(false);
+          // Unvote (DELETE) - use new endpoint
+          const response = await fetchWithAuth(
+            buildApiUrl(`api/activites/votes/${item.id}`),
+            {
+              method: 'DELETE',
+              headers: {
+                'accept': 'application/json',
+              },
+            }
+          );
+
+          if (response.ok) {
+            const responseData = await response.json();
+            console.log('[VOTE] Unvote response:', responseData);
+            // DELETE response format: { "status": "votes deleted" }
+            // If response has data object, update counts
+            if (responseData.data) {
+              if (responseData.data.likes !== undefined) {
+                setLikesCount(formatNumber(responseData.data.likes));
+              }
+              if (responseData.data.saves !== undefined) {
+                setSavesCount(formatNumber(responseData.data.saves));
+              }
+              if (responseData.data.votes !== undefined) {
+                setVotesCount(formatNumber(responseData.data.votes));
+              }
+            } else if (responseData.votes !== undefined) {
+              // Fallback: if votes count is directly in response
+              setVotesCount(formatNumber(responseData.votes));
+            }
+            // Note: If response is just { "status": "votes deleted" }, 
+            // the vote state is already updated optimistically
+          } else {
+            // Revert on error
+            console.log('[VOTE] Unvote failed:', response.status);
+            setIsVoted(!newVotedState);
+          }
         }
       } catch (error) {
-        setIsVoted(false);
+        // Revert on error
+        console.error('[VOTE] Error:', error);
+        setIsVoted(!isVoted);
       }
     };
 
@@ -1710,18 +1810,33 @@ useEffect(() => {
           });
 
           if (response.ok) {
-            const data = await response.json();
-            if (data.saves !== undefined) {
-              setSavesCount(formatNumber(data.saves));
+            const responseData = await response.json();
+            console.log('[SAVE] Save response:', responseData);
+            // Update counts if response has data object
+            if (responseData.data) {
+              if (responseData.data.likes !== undefined) {
+                setLikesCount(formatNumber(responseData.data.likes));
+              }
+              if (responseData.data.saves !== undefined) {
+                setSavesCount(formatNumber(responseData.data.saves));
+              }
+              if (responseData.data.votes !== undefined) {
+                setVotesCount(formatNumber(responseData.data.votes));
+              }
+            } else if (responseData.saves !== undefined) {
+              setSavesCount(formatNumber(responseData.saves));
             } else {
+              // Fallback: increment saves count
               const currentCount = parseFormattedNumber(savesCount);
               setSavesCount(formatNumber(currentCount + 1));
             }
           } else {
+            console.log('[SAVE] Save failed:', response.status);
             setIsBookmarked(!newBookmarkedState);
           }
         } else {
-          const response = await fetchWithAuth(buildApiUrl(`api/activites/saves/?post_id=${item.id}`), {
+          // Unsave (DELETE) - use new endpoint
+          const response = await fetchWithAuth(buildApiUrl(`api/activites/saves/${item.id}`), {
             method: 'DELETE',
             headers: {
               'accept': 'application/json',
@@ -1729,11 +1844,33 @@ useEffect(() => {
           });
 
           if (response.ok) {
-            const currentCount = parseFormattedNumber(savesCount);
-            if (currentCount > 0) {
-              setSavesCount(formatNumber(currentCount - 1));
+            const responseData = await response.json();
+            console.log('[SAVE] Unsave response:', responseData);
+            // DELETE response format: { "status": "saves deleted" }
+            // If response has data object, update counts
+            if (responseData.data) {
+              if (responseData.data.likes !== undefined) {
+                setLikesCount(formatNumber(responseData.data.likes));
+              }
+              if (responseData.data.saves !== undefined) {
+                setSavesCount(formatNumber(responseData.data.saves));
+              }
+              if (responseData.data.votes !== undefined) {
+                setVotesCount(formatNumber(responseData.data.votes));
+              }
+            } else if (responseData.saves !== undefined) {
+              // Fallback: if saves count is directly in response
+              setSavesCount(formatNumber(responseData.saves));
+            } else {
+              // If response is just { "status": "saves deleted" }, 
+              // decrement count optimistically
+              const currentCount = parseFormattedNumber(savesCount);
+              if (currentCount > 0) {
+                setSavesCount(formatNumber(currentCount - 1));
+              }
             }
           } else {
+            console.log('[SAVE] Unsave failed:', response.status);
             setIsBookmarked(!newBookmarkedState);
           }
         }
@@ -1928,6 +2065,28 @@ useEffect(() => {
         // Error fetching user
       }
     };
+
+    // Fetch current user on mount
+    useEffect(() => {
+      // First try to get from AsyncStorage for immediate availability
+      const getCurrentUserFromStorage = async () => {
+        try {
+          const userData = await AsyncStorage.getItem('userData');
+          if (userData) {
+            const parsed = JSON.parse(userData);
+            if (parsed.user_name) {
+              setCurrentUserUsername(parsed.user_name);
+            }
+          }
+        } catch (error) {
+          // Ignore storage errors
+        }
+      };
+      
+      getCurrentUserFromStorage();
+      // Then fetch from API to ensure it's up to date
+      fetchCurrentUser();
+    }, []);
 
     const handleDeleteComment = async (commentId: number) => {
       try {
@@ -2131,12 +2290,7 @@ useEffect(() => {
 
             <View style={styles.actionButtons}>
               <Pressable style={styles.actionButton} onPress={handleVote}>
-                <Ionicons 
-                  name={isVoted ? "checkmark-circle" : "checkmark-circle-outline"} 
-                  size={Platform.OS === 'android' ? 24 : 32} 
-                  color={isVoted ? "#20D5EC" : "#fff"} 
-                />
-                <Text style={styles.actionCount}>{votesCount}</Text>
+                <Text style={[styles.voteText, isVoted && styles.voteTextActive]}>VOTE</Text>
               </Pressable>
 
               <Pressable style={styles.actionButton} onPress={handleLike}>
@@ -2467,6 +2621,23 @@ useEffect(() => {
             snapToInterval={height - navBarHeight}
             snapToAlignment="start"
             decelerationRate="fast"
+            onEndReached={() => {
+              // Load more posts when user scrolls to the end
+              if (hasMorePosts && !isLoadingMore && !isLoadingVideos) {
+                fetchPosts(postsOffset, true);
+              }
+            }}
+            onEndReachedThreshold={0.5}
+            ListFooterComponent={() => {
+              if (isLoadingMore) {
+                return (
+                  <View style={{ paddingVertical: 20, alignItems: 'center' }}>
+                    <ActivityIndicator size="small" color="#20D5EC" />
+                  </View>
+                );
+              }
+              return null;
+            }}
             getItemLayout={(data, index) => ({
               length: height - navBarHeight,
               offset: (height - navBarHeight) * index,
@@ -2721,13 +2892,22 @@ const styles = StyleSheet.create({
   },
   actionButton: {
     alignItems: 'center',
-    marginBottom: 20,
+    marginBottom: 16,
   },
   actionCount: {
     color: '#fff',
     fontSize: Platform.OS === 'android' ? 10 : 12,
     marginTop: 4,
     fontWeight: '600',
+  },
+  voteText: {
+    color: '#fff',
+    fontSize: Platform.OS === 'android' ? 16 : 18,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+  },
+  voteTextActive: {
+    color: '#20D5EC',
   },
   musicButton: {
     width: 40,
