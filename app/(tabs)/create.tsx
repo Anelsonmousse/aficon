@@ -1279,7 +1279,7 @@ export default function CreateScreen() {
               </View>
             )}
             
-            <View style={styles.bottomControls}>
+            <View style={[styles.bottomControls, { paddingBottom: insets.bottom + 20 }]}>
               <View style={styles.instructionsContainer}>
                 <Text style={styles.instructionText}>
                   {isRecording 
@@ -1303,7 +1303,7 @@ export default function CreateScreen() {
                 >
                   <Ionicons 
                     name="cloud-upload-outline" 
-                    size={28} 
+                    size={24} 
                     color={isCameraReady && !isRecording && !isDownloadingVideo ? "#fff" : "#666"} 
                   />
                 </Pressable>
@@ -1471,17 +1471,20 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     alignItems: 'center',
-    paddingBottom: Platform.OS === 'ios' ? 40 : 20,
     paddingTop: 20,
   },
   recordControls: {
+    width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 40,
+    justifyContent: 'center',
+    position: 'relative',
   },
   uploadButton: {
-    width: 56,
-    height: 56,
+    position: 'absolute',
+    left: width / 2 - 99, // Center - half blue button (35) - gap (8) - upload button width (56)
+    width: 48,
+    height: 48,
     borderRadius: 28,
     backgroundColor: 'rgba(255, 255, 255, 0.2)',
     justifyContent: 'center',

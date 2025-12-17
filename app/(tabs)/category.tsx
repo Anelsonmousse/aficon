@@ -1,11 +1,12 @@
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useIsFocused } from '@react-navigation/native';
+import * as FileSystem from 'expo-file-system/legacy';
 import { useRouter } from 'expo-router';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Dimensions, FlatList, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { buildApiUrl, buildStorageUrl, fetchWithAuth } from '../../constants/api';
+import { buildApiUrl, buildStorageUrl, convertGsUrlToHttps, fetchWithAuth } from '../../constants/api';
 
 const { width } = Dimensions.get('window');
 const cardWidth = (width - 24) / 2; // Two columns with padding
@@ -43,6 +44,9 @@ export default function CategoryScreen() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [cachedVideos, setCachedVideos] = useState<Record<number, string>>({});
+  const downloadingRef = useRef<Set<number>>(new Set());
+  const previousVideoUrlsRef = useRef<Record<number, string>>({});
 
   useEffect(() => {
     fetchCategories();
@@ -77,7 +81,13 @@ export default function CategoryScreen() {
       const data: CategoriesResponse = await response.json();
 
       if (response.ok) {
-        setCategories(data.data || []);
+        const fetchedCategories = data.data || [];
+        setCategories(fetchedCategories);
+        
+        // Check and download videos for each category
+        fetchedCategories.forEach((category) => {
+          checkAndDownloadVideo(category);
+        });
       } else {
         const errorMsg = typeof data === 'string' ? data : (data as any).message || 'Failed to load categories';
         setError(errorMsg);
@@ -92,6 +102,90 @@ export default function CategoryScreen() {
     }
   };
 
+  const checkAndDownloadVideo = async (category: Category) => {
+    if (!category.media) return;
+
+    const videoUrl = buildStorageUrl(category.media);
+    const httpsUrl = convertGsUrlToHttps(videoUrl);
+    
+    // Check if this is the same video as before
+    const previousUrl = previousVideoUrlsRef.current[category.id];
+    if (previousUrl === httpsUrl) {
+      // Same video, check if cached
+      const fileName = `category_${category.id}.mp4`;
+      const fileUri = `${FileSystem.cacheDirectory}${fileName}`;
+      const fileInfo = await FileSystem.getInfoAsync(fileUri);
+      
+      if (fileInfo.exists) {
+        // Use cached video
+        setCachedVideos(prev => ({ ...prev, [category.id]: fileUri }));
+        return;
+      }
+    } else {
+      // Different video, update the reference
+      previousVideoUrlsRef.current[category.id] = httpsUrl;
+      
+      // Delete old cached video if it exists
+      const oldFileName = `category_${category.id}.mp4`;
+      const oldFileUri = `${FileSystem.cacheDirectory}${oldFileName}`;
+      try {
+        const oldFileInfo = await FileSystem.getInfoAsync(oldFileUri);
+        if (oldFileInfo.exists) {
+          await FileSystem.deleteAsync(oldFileUri, { idempotent: true });
+        }
+      } catch (error) {
+        console.error('Error deleting old video:', error);
+      }
+    }
+
+    // Check if already downloading
+    if (downloadingRef.current.has(category.id)) {
+      return;
+    }
+
+    // Check if video is already cached
+    const fileName = `category_${category.id}.mp4`;
+    const fileUri = `${FileSystem.cacheDirectory}${fileName}`;
+    const fileInfo = await FileSystem.getInfoAsync(fileUri);
+    
+    if (fileInfo.exists) {
+      // Video already cached, use it
+      setCachedVideos(prev => ({ ...prev, [category.id]: fileUri }));
+      return;
+    }
+
+    // Download video in the background
+    downloadVideo(category, httpsUrl, fileUri);
+  };
+
+  const downloadVideo = async (category: Category, videoUrl: string, fileUri: string) => {
+    if (!videoUrl || !videoUrl.startsWith('http')) {
+      return;
+    }
+
+    downloadingRef.current.add(category.id);
+
+    try {
+      const downloadResumable = FileSystem.createDownloadResumable(
+        videoUrl,
+        fileUri,
+        {}
+      );
+
+      const result = await downloadResumable.downloadAsync();
+      
+      if (result) {
+        // Update cached videos state
+        setCachedVideos(prev => ({ ...prev, [category.id]: result.uri }));
+      }
+    } catch (error) {
+      console.error(`Error downloading video for category ${category.id}:`, error);
+      // On error, continue using remote URL
+    } finally {
+      downloadingRef.current.delete(category.id);
+    }
+  };
+
   interface CategoryCardProps {
     item: Category;
     index: number;
@@ -102,7 +196,12 @@ export default function CategoryScreen() {
   }
 
   const CategoryCard = ({ item, index, dynamicStyles }: CategoryCardProps) => {
-    const videoUrl = buildStorageUrl(item.media);
+    // Use cached video if available, otherwise use remote URL
+    const cachedVideo = cachedVideos[item.id];
+    const remoteVideoUrl = buildStorageUrl(item.media);
+    const videoUrl = cachedVideo || remoteVideoUrl;
+    
+    // Create player with current video URL (will be recreated when URL changes)
     const player = useVideoPlayer(videoUrl, (player) => {
       player.loop = true;
       player.muted = true;
@@ -135,6 +234,7 @@ export default function CategoryScreen() {
       >
         {videoUrl ? (
           <VideoView
+            key={videoUrl}
             player={player}
             style={styles.categoryVideo}
             contentFit="cover"

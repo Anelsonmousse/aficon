@@ -802,8 +802,16 @@ export default function CategoryVideosScreen() {
       title: categoryName,
       headerBackTitle: '',
       headerBackTitleVisible: false,
+      headerLeft: () => (
+        <Pressable
+          onPress={() => router.back()}
+          style={{ marginLeft: Platform.OS === 'ios' ? 0 : 16 }}
+        >
+          <Ionicons name="chevron-back" size={24} color="#fff" />
+        </Pressable>
+      ),
     });
-  }, [categoryName, navigation]);
+  }, [categoryName, navigation, router]);
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>

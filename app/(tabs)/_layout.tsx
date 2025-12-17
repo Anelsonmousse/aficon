@@ -134,6 +134,7 @@ export default function TabLayout() {
             </View>
           ),
           tabBarButton: CreateTabButton,
+          tabBarStyle: { display: 'none' },
         }}
       />
       <Tabs.Screen
@@ -159,6 +160,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
+    width: Platform.OS === 'ios' ? 50 : 45,
+    height: Platform.OS === 'ios' ? 50 : 45,
+    marginTop: Platform.OS === 'ios' ? 8 : 6,
   },
   glowContainer: {
     position: 'absolute',
@@ -167,6 +171,9 @@ const styles = StyleSheet.create({
     borderRadius: Platform.OS === 'ios' ? 25 : 22.5,
     alignItems: 'center',
     justifyContent: 'center',
+    top: 0,
+    left: 0,
+    zIndex: 0,
   },
   glowGradient: {
     width: '100%',
@@ -183,6 +190,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderWidth: 2,
     borderColor: '#20D5EC',
+    zIndex: 1,
+    position: 'relative',
   },
   plusButtonWrapper: {
     flex: 1,

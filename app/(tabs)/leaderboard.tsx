@@ -204,7 +204,7 @@ const leaderboardData = {
   }
 };
 
-const timeFrames = ['Today', 'This Week', 'This Month', 'All Time'];
+const timeFrames = ['Today', 'All Time'];
 const leaderboardTypes = ['Top Creators', 'Categories'];
 
 export default function LeaderboardScreen() {
@@ -214,20 +214,48 @@ export default function LeaderboardScreen() {
   const [timeLeft, setTimeLeft] = useState({ days: 0, hours: 0, minutes: 0, seconds: 0 });
   const [categories, setCategories] = useState<Category[]>([]);
   const [isLoadingCategories, setIsLoadingCategories] = useState(true);
+  const [competitionEndDate, setCompetitionEndDate] = useState<Date | null>(null);
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
 
   const navigation = useNavigation();
 
-  // Set competition end date (7 days from now as example)
+  // Fetch current competition data
   useEffect(() => {
-    const endDate = new Date();
-    endDate.setDate(endDate.getDate() + 7); // 7 days from now
-    endDate.setHours(23, 59, 59, 999); // End of day
+    const fetchCurrentCompetition = async () => {
+      try {
+        const url = buildApiUrl('api/competitions/current/');
+        const response = await fetch(url, {
+          method: 'GET',
+          headers: {
+            'accept': 'application/json',
+          },
+        });
+
+        if (response.ok) {
+          const data = await response.json();
+          if (data.end_date) {
+            const endDate = new Date(data.end_date);
+            setCompetitionEndDate(endDate);
+          }
+        }
+      } catch (error) {
+        console.error('Error fetching current competition:', error);
+      }
+    };
+
+    fetchCurrentCompetition();
+  }, []);
+
+  // Update countdown timer based on competition end date
+  useEffect(() => {
+    if (!competitionEndDate) {
+      return;
+    }
 
     const updateTimer = () => {
       const now = new Date().getTime();
-      const distance = endDate.getTime() - now;
+      const distance = competitionEndDate.getTime() - now;
 
       if (distance > 0) {
         setTimeLeft({
@@ -245,7 +273,7 @@ export default function LeaderboardScreen() {
     const interval = setInterval(updateTimer, 1000);
 
     return () => clearInterval(interval);
-  }, []);
+  }, [competitionEndDate]);
 
   // Fetch categories from API
   useEffect(() => {

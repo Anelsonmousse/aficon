@@ -35,6 +35,7 @@ function RootLayoutContent() {
             headerShown: true, 
             presentation: 'card', 
             headerBackTitle: '',
+            headerBackTitleVisible: false,
             headerStyle: { backgroundColor: '#000' },
             headerTintColor: '#fff',
             headerTitleStyle: { color: '#fff', fontWeight: '700' },

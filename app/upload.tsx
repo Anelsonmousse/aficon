@@ -11,6 +11,7 @@ import {
   Alert,
   Dimensions,
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -52,6 +53,7 @@ export default function UploadScreen() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [isLoadingCategories, setIsLoadingCategories] = useState(true);
   const [isUploading, setIsUploading] = useState(false);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
 
   const videoUri = params.videoUri;
   const imageUris = params.imageUris ? JSON.parse(params.imageUris) as string[] : null;
@@ -96,6 +98,26 @@ export default function UploadScreen() {
 
   useEffect(() => {
     fetchCategories();
+  }, []);
+
+  useEffect(() => {
+    const keyboardWillShow = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+      (e) => {
+        setKeyboardHeight(e.endCoordinates.height);
+      }
+    );
+    const keyboardWillHide = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
+      () => {
+        setKeyboardHeight(0);
+      }
+    );
+
+    return () => {
+      keyboardWillShow.remove();
+      keyboardWillHide.remove();
+    };
   }, []);
 
   const fetchCategories = async () => {
@@ -837,8 +859,8 @@ export default function UploadScreen() {
     <SafeAreaView style={[styles.container, dynamicStyles.container]} edges={['top']}>
       <KeyboardAvoidingView
         style={styles.keyboardView}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 100 : 0}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={0}
       >
         {/* Header */}
         <View style={styles.header}>
@@ -856,7 +878,7 @@ export default function UploadScreen() {
 
         <ScrollView
           style={styles.scrollView}
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: keyboardHeight > 0 ? 20 : 100 }]}
           showsVerticalScrollIndicator={false}
         >
           {/* Video Preview - Top Right */}
@@ -964,7 +986,7 @@ export default function UploadScreen() {
         </ScrollView>
 
         {/* Upload Button */}
-        <View style={styles.footer}>
+        <View style={[styles.footer, { paddingBottom: keyboardHeight > 0 ? 8 : 16 }]}>
           <Pressable
             style={[styles.uploadButton, isUploading && styles.uploadButtonDisabled]}
             onPress={handleUpload}
