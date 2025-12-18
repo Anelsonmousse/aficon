@@ -15,6 +15,7 @@ interface Category {
   video_count: number;
   created_at: string;
   updated_at: string;
+  amount: number;
 }
 
 interface CategoriesResponse {
@@ -30,6 +31,11 @@ const formatVideoCount = (count: number): string => {
     return `${(count / 1000).toFixed(1)}K`;
   }
   return count.toString();
+};
+
+// Helper function to format amount as currency
+const formatAmount = (amount: number): string => {
+  return `$${amount.toLocaleString()}`;
 };
 
 const leaderboardData = {
@@ -413,6 +419,9 @@ export default function LeaderboardScreen() {
           >
             <Text style={styles.categoryIcon}>📁</Text>
             <Text style={[styles.categoryName, dynamicStyles.categoryName]}>{category.name}</Text>
+            <Text style={[styles.categoryAmount, { color: '#20D5EC' }]}>
+              {formatAmount(category.amount)}
+            </Text>
             <Text style={[styles.categoryCount, dynamicStyles.categoryCount]}>
               {formatVideoCount(category.video_count)} videos
             </Text>
@@ -1075,6 +1084,11 @@ const styles = StyleSheet.create({
     fontSize: Platform.OS === 'android' ? 14 : 16,
     fontWeight: 'bold',
     color: '#000',
+    marginBottom: 4,
+  },
+  categoryAmount: {
+    fontSize: Platform.OS === 'android' ? 16 : 18,
+    fontWeight: 'bold',
     marginBottom: 4,
   },
   categoryCount: {

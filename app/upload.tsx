@@ -436,7 +436,7 @@ export default function UploadScreen() {
         setUploadStatus({
           isUploading: false,
           status: 'success',
-          message: 'Video uploaded successfully!',
+          message: 'Video will be live in a few seconds',
           postId: data.post_id,
         });
         
