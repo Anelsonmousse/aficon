@@ -1,10 +1,11 @@
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useNavigation } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Dimensions, FlatList, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { buildApiUrl } from '../../constants/api';
+import { buildApiUrl, buildStorageUrl, fetchWithAuth } from '../../constants/api';
 
 const { width } = Dimensions.get('window');
 
@@ -35,192 +36,56 @@ const formatVideoCount = (count: number): string => {
 
 // Helper function to format amount as currency
 const formatAmount = (amount: number): string => {
-  return `$${amount.toLocaleString()}`;
+  return `To win: $${amount.toLocaleString()}`;
 };
 
-const leaderboardData = {
-  topCreators: [
-    {
-      id: '1',
-      rank: 1,
-      username: '@charlidamelio',
-      displayName: 'Charli D\'Amelio',
-      followers: '58.2M',
-      likes: '12.4B',
-      growth: '+2.1M',
-      isFollowing: false,
-      profilePic: 'https://picsum.photos/100/100?random=1',
-      badge: 'top1',
-    },
-    {
-      id: '2',
-      rank: 2,
-      username: '@khaby.lame',
-      displayName: 'Khaby Lame',
-      followers: '42.8M',
-      likes: '9.7B',
-      growth: '+1.8M',
-      isFollowing: true,
-      profilePic: 'https://picsum.photos/100/100?random=2',
-      badge: 'top2',
-    },
-    {
-      id: '3',
-      rank: 3,
-      username: '@bella_poarch',
-      displayName: 'Bella Poarch',
-      followers: '38.5M',
-      likes: '8.9B',
-      growth: '+1.2M',
-      isFollowing: false,
-      profilePic: 'https://picsum.photos/100/100?random=3',
-      badge: 'top3',
-    },
-    {
-      id: '4',
-      rank: 4,
-      username: '@addisonre',
-      displayName: 'Addison Rae',
-      followers: '35.2M',
-      likes: '7.3B',
-      growth: '+890K',
-      isFollowing: false,
-      profilePic: 'https://picsum.photos/100/100?random=4',
-      badge: null,
-    },
-    {
-      id: '5',
-      rank: 5,
-      username: '@zachking',
-      displayName: 'Zach King',
-      followers: '32.7M',
-      likes: '6.8B',
-      growth: '+756K',
-      isFollowing: true,
-      profilePic: 'https://picsum.photos/100/100?random=5',
-      badge: null,
-    },
-    {
-      id: '6',
-      rank: 6,
-      username: '@creator6',
-      displayName: 'Creator Six',
-      followers: '28.5M',
-      likes: '5.2B',
-      growth: '+650K',
-      isFollowing: false,
-      profilePic: 'https://picsum.photos/100/100?random=6',
-      badge: null,
-    },
-    {
-      id: '7',
-      rank: 7,
-      username: '@creator7',
-      displayName: 'Creator Seven',
-      followers: '25.3M',
-      likes: '4.8B',
-      growth: '+580K',
-      isFollowing: false,
-      profilePic: 'https://picsum.photos/100/100?random=7',
-      badge: null,
-    },
-    {
-      id: '8',
-      rank: 8,
-      username: '@creator8',
-      displayName: 'Creator Eight',
-      followers: '22.1M',
-      likes: '4.1B',
-      growth: '+520K',
-      isFollowing: true,
-      profilePic: 'https://picsum.photos/100/100?random=8',
-      badge: null,
-    },
-    {
-      id: '9',
-      rank: 9,
-      username: '@creator9',
-      displayName: 'Creator Nine',
-      followers: '19.8M',
-      likes: '3.7B',
-      growth: '+480K',
-      isFollowing: false,
-      profilePic: 'https://picsum.photos/100/100?random=9',
-      badge: null,
-    },
-    {
-      id: '10',
-      rank: 10,
-      username: '@creator10',
-      displayName: 'Creator Ten',
-      followers: '17.5M',
-      likes: '3.2B',
-      growth: '+420K',
-      isFollowing: false,
-      profilePic: 'https://picsum.photos/100/100?random=10',
-      badge: null,
-    },
-  ],
-  risingStars: [
-    {
-      id: '6',
-      rank: 1,
-      username: '@new_talent1',
-      displayName: 'Creative Creator',
-      followers: '1.2M',
-      likes: '45.8M',
-      growth: '+450K',
-      isFollowing: false,
-      profilePic: 'https://picsum.photos/100/100?random=6',
-      badge: 'rising',
-    },
-    {
-      id: '7',
-      rank: 2,
-      username: '@dance_pro',
-      displayName: 'Dance Pro',
-      followers: '980K',
-      likes: '38.2M',
-      growth: '+320K',
-      isFollowing: false,
-      profilePic: 'https://picsum.photos/100/100?random=7',
-      badge: 'rising',
-    },
-    {
-      id: '8',
-      rank: 3,
-      username: '@comedy_king',
-      displayName: 'Comedy King',
-      followers: '850K',
-      likes: '29.7M',
-      growth: '+280K',
-      isFollowing: true,
-      profilePic: 'https://picsum.photos/100/100?random=8',
-      badge: 'rising',
-    },
-  ],
-  myRank: {
-    rank: 12457,
-    username: '@your_username',
-    displayName: 'Your Name',
-    followers: '12.4K',
-    likes: '245K',
-    growth: '+1.2K',
-    profilePic: 'https://picsum.photos/100/100?random=9',
+// Helper function to format numbers (followers, likes)
+const formatNumber = (num: number): string => {
+  if (num >= 1000000) {
+    return `${(num / 1000000).toFixed(1)}M`;
+  } else if (num >= 1000) {
+    return `${(num / 1000).toFixed(1)}K`;
   }
+  return num.toString();
 };
 
-const timeFrames = ['Today', 'All Time'];
+
+const timeFrames = ['Current', 'Past Day'];
 const leaderboardTypes = ['Top Creators', 'Categories'];
 
+interface RankingUser {
+  user_info: {
+    user_name: string;
+    first_name: string;
+    last_name: string;
+    profile_picture: string | null;
+    country: string | null;
+  };
+  user_id: number;
+  votes: number;
+  likes: number;
+  followers: number;
+  rank: number;
+}
+
+interface RankingsResponse {
+  user_ranking: number;
+  top_ten: RankingUser[];
+}
+
 export default function LeaderboardScreen() {
-  const [activeTimeFrame, setActiveTimeFrame] = useState('This Week');
+  const [activeTimeFrame, setActiveTimeFrame] = useState('Current');
   const [activeLeaderboardType, setActiveLeaderboardType] = useState('Top Creators');
   const [selectedCategory, setSelectedCategory] = useState<number | null>(null);
   const [timeLeft, setTimeLeft] = useState({ days: 0, hours: 0, minutes: 0, seconds: 0 });
   const [categories, setCategories] = useState<Category[]>([]);
   const [isLoadingCategories, setIsLoadingCategories] = useState(true);
   const [competitionEndDate, setCompetitionEndDate] = useState<Date | null>(null);
+  const [competitionStartDate, setCompetitionStartDate] = useState<string | null>(null);
+  const [competitionEndDateStr, setCompetitionEndDateStr] = useState<string | null>(null);
+  const [rankings, setRankings] = useState<RankingsResponse | null>(null);
+  const [isLoadingRankings, setIsLoadingRankings] = useState(false);
+  const [userData, setUserData] = useState<any>(null);
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
 
@@ -243,6 +108,10 @@ export default function LeaderboardScreen() {
           if (data.end_date) {
             const endDate = new Date(data.end_date);
             setCompetitionEndDate(endDate);
+            setCompetitionEndDateStr(data.end_date);
+          }
+          if (data.start_date) {
+            setCompetitionStartDate(data.start_date);
           }
         }
       } catch (error) {
@@ -252,6 +121,86 @@ export default function LeaderboardScreen() {
 
     fetchCurrentCompetition();
   }, []);
+
+  // Fetch user data from AsyncStorage
+  useEffect(() => {
+    const loadUserData = async () => {
+      try {
+        const userDataStr = await AsyncStorage.getItem('userData');
+        if (userDataStr) {
+          const parsed = JSON.parse(userDataStr);
+          setUserData(parsed);
+        }
+      } catch (error) {
+        console.error('Error loading user data:', error);
+      }
+    };
+    
+    loadUserData();
+  }, []);
+
+  // Fetch rankings when competition dates are available
+  useEffect(() => {
+    const fetchRankings = async () => {
+      if (!competitionStartDate || !competitionEndDateStr) {
+        return;
+      }
+
+      try {
+        setIsLoadingRankings(true);
+        
+        // Check if user is logged in
+        const accessToken = await AsyncStorage.getItem('accessToken');
+        
+        // Get user ID from AsyncStorage (only if logged in)
+        let userId: number | null = null;
+        if (accessToken) {
+          const savedUserId = await AsyncStorage.getItem('userId');
+          if (savedUserId) {
+            userId = parseInt(savedUserId, 10) || null;
+          }
+          
+          // If not found, try to get from userData
+          if (!userId && userData) {
+            userId = userData.id || null;
+          }
+        }
+
+        // Build URL with query parameters
+        const periodStart = encodeURIComponent(competitionStartDate);
+        const periodEnd = encodeURIComponent(competitionEndDateStr);
+        
+        // Include user_id only if user is logged in and we have a userId
+        let url = `${buildApiUrl('api/rankings/current/timeframe')}?period_start=${periodStart}&period_end=${periodEnd}`;
+        if (userId) {
+          url += `&user_id=${userId}`;
+        }
+        
+        console.log('Fetching rankings from:', url);
+        
+        const response = await fetchWithAuth(url, {
+          method: 'GET',
+          headers: {
+            'accept': 'application/json',
+          },
+        });
+
+        if (response.ok) {
+          const data: RankingsResponse = await response.json();
+          console.log('Rankings data:', data);
+          setRankings(data);
+        } else {
+          console.error('Error fetching rankings:', response.status);
+        }
+      } catch (error) {
+        console.error('Error fetching rankings:', error);
+      } finally {
+        setIsLoadingRankings(false);
+      }
+    };
+
+    fetchRankings();
+  }, [competitionStartDate, competitionEndDateStr, userData]);
 
   // Update countdown timer based on competition end date
   useEffect(() => {
@@ -350,43 +299,56 @@ export default function LeaderboardScreen() {
     }
   };
 
-  const renderCreatorItem = ({ item, index }: { item: any, index: number }) => (
-    <Pressable style={[styles.creatorCard, { borderBottomColor: isDark ? '#333' : '#f0f0f0' }]}>
-      <View style={styles.creatorLeft}>
-        {renderRankBadge(item.rank, item.badge)}
-        <Image source={{ uri: item.profilePic }} style={styles.creatorImage} />
-        <View style={styles.creatorInfo}>
-          <View style={styles.creatorHeader}>
-            <Text style={[styles.creatorName, dynamicStyles.creatorName]}>{item.displayName}</Text>
-            {item.rank <= 3 && (
-              <View style={styles.verifiedBadge}>
-                <Ionicons name="checkmark-circle" size={14} color="#20D5EC" />
-              </View>
-            )}
-          </View>
-          <Text style={[styles.creatorUsername, dynamicStyles.creatorUsername]}>{item.username}</Text>
-          <View style={styles.creatorStats}>
-            <Text style={[styles.creatorStat, dynamicStyles.creatorStat]}>{item.followers} followers</Text>
-            <Text style={[styles.creatorStat, dynamicStyles.creatorStat]}>•</Text>
-            <Text style={[styles.creatorStat, dynamicStyles.creatorStat]}>{item.likes} likes</Text>
+  const renderCreatorItem = ({ item, index }: { item: RankingUser, index: number }) => {
+    const displayName = item.user_info.first_name && item.user_info.last_name 
+      ? `${item.user_info.first_name} ${item.user_info.last_name}`.trim()
+      : item.user_info.first_name || item.user_info.last_name || 'User';
+    const username = `@${item.user_info.user_name}`;
+    const profilePic = item.user_info.profile_picture 
+      ? buildStorageUrl(item.user_info.profile_picture)
+      : 'https://picsum.photos/100/100?random=' + item.user_id;
+    
+    // Determine badge type based on rank
+    const badgeType = item.rank === 1 ? 'top1' : item.rank === 2 ? 'top2' : item.rank === 3 ? 'top3' : null;
+    
+    return (
+      <Pressable style={[styles.creatorCard, { borderBottomColor: isDark ? '#333' : '#f0f0f0' }]}>
+        <View style={styles.creatorLeft}>
+          {renderRankBadge(item.rank, badgeType)}
+          <Image source={{ uri: profilePic }} style={styles.creatorImage} />
+          <View style={styles.creatorInfo}>
+            <View style={styles.creatorHeader}>
+              <Text style={[styles.creatorName, dynamicStyles.creatorName]}>{displayName}</Text>
+              {item.rank <= 3 && (
+                <View style={styles.verifiedBadge}>
+                  <Ionicons name="checkmark-circle" size={14} color="#20D5EC" />
+                </View>
+              )}
+            </View>
+            <Text style={[styles.creatorUsername, dynamicStyles.creatorUsername]}>{username}</Text>
+            <View style={styles.creatorStats}>
+              <Text style={[styles.creatorStat, dynamicStyles.creatorStat]}>{formatNumber(item.followers)} followers</Text>
+              <Text style={[styles.creatorStat, dynamicStyles.creatorStat]}>•</Text>
+              <Text style={[styles.creatorStat, dynamicStyles.creatorStat]}>{formatNumber(item.likes)} likes</Text>
+            </View>
           </View>
         </View>
-      </View>
-      <Pressable 
-        style={[
-          styles.followButton,
-          item.isFollowing && styles.followingButton
-        ]}
-      >
-        <Text style={[
-          styles.followButtonText,
-          item.isFollowing && styles.followingButtonText
-        ]}>
-          {item.isFollowing ? 'Following' : 'Follow'}
-        </Text>
+        <Pressable 
+          style={[
+            styles.followButton,
+            styles.followingButton
+          ]}
+        >
+          <Text style={[
+            styles.followButtonText,
+            styles.followingButtonText
+          ]}>
+            Follow
+          </Text>
+        </Pressable>
       </Pressable>
-    </Pressable>
-  );
+    );
+  };
 
   const renderCategoryGrid = () => {
     if (isLoadingCategories) {
@@ -551,89 +513,159 @@ export default function LeaderboardScreen() {
           </View>
         </View>
 
-        <View style={[styles.myRankCard, dynamicStyles.myRankCard]}>
-          <View style={styles.myRankHeader}>
-            <Text style={[styles.myRankTitle, dynamicStyles.myRankTitle]}>Your Rank</Text>
-            <Text style={styles.myRankNumber}>#{leaderboardData.myRank.rank.toLocaleString()}</Text>
-          </View>
-          <View style={styles.myRankContent}>
-            <Image source={{ uri: leaderboardData.myRank.profilePic }} style={styles.myRankImage} />
-            <View style={styles.myRankInfo}>
-              <Text style={[styles.myRankName, dynamicStyles.myRankName]}>{leaderboardData.myRank.displayName}</Text>
-              <Text style={[styles.myRankUsername, dynamicStyles.myRankUsername]}>{leaderboardData.myRank.username}</Text>
-              <View style={styles.myRankStats}>
-                <Text style={[styles.myRankStat, dynamicStyles.myRankStat]}>{leaderboardData.myRank.followers} followers</Text>
-                <Text style={[styles.myRankStat, dynamicStyles.myRankStat]}>•</Text>
-                <Text style={[styles.myRankStat, dynamicStyles.myRankStat]}>{leaderboardData.myRank.likes} likes</Text>
+        {/* Only show "Your Rank" section if user is logged in and we have rankings with user_ranking */}
+        {userData && rankings?.user_ranking && (
+          <View style={[styles.myRankCard, dynamicStyles.myRankCard]}>
+            <View style={styles.myRankHeader}>
+              <Text style={[styles.myRankTitle, dynamicStyles.myRankTitle]}>Your Rank</Text>
+              <Text style={styles.myRankNumber}>
+                #{rankings.user_ranking.toLocaleString()}
+              </Text>
+            </View>
+            <View style={styles.myRankContent}>
+              <Image 
+                source={{ 
+                  uri: userData?.profile_picture 
+                    ? buildStorageUrl(userData.profile_picture)
+                    : 'https://picsum.photos/100/100?random=profile'
+                }} 
+                style={styles.myRankImage} 
+              />
+              <View style={styles.myRankInfo}>
+                <Text style={[styles.myRankName, dynamicStyles.myRankName]}>
+                  {userData?.first_name && userData?.last_name
+                    ? `${userData.first_name} ${userData.last_name}`.trim()
+                    : userData?.first_name || userData?.last_name || 'User'}
+                </Text>
+                <Text style={[styles.myRankUsername, dynamicStyles.myRankUsername]}>
+                  {userData?.user_name ? `@${userData.user_name}` : '@user'}
+                </Text>
+                <View style={styles.myRankStats}>
+                  <Text style={[styles.myRankStat, dynamicStyles.myRankStat]}>
+                    {userData?.followers ? formatNumber(userData.followers) : '0'} followers
+                  </Text>
+                  <Text style={[styles.myRankStat, dynamicStyles.myRankStat]}>•</Text>
+                  <Text style={[styles.myRankStat, dynamicStyles.myRankStat]}>
+                    {userData?.likes ? formatNumber(userData.likes) : '0'} likes
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.myRankGrowth}>
+                <Ionicons name="trending-up" size={16} color="#4CAF50" />
+                <Text style={styles.myRankGrowthText}>+0</Text>
               </View>
             </View>
-            <View style={styles.myRankGrowth}>
-              <Ionicons name="trending-up" size={16} color="#4CAF50" />
-              <Text style={styles.myRankGrowthText}>{leaderboardData.myRank.growth}</Text>
-            </View>
           </View>
-        </View>
+        )}
 
         {activeLeaderboardType === 'Top Creators' && (
           <>
-            <View style={styles.podiumContainer}>
-              <Text style={[styles.sectionTitle, dynamicStyles.sectionTitle]}>Top Creators This Week</Text>
-              <View style={styles.podium}>
-                <View style={styles.podiumColumn}>
-                  <View style={[styles.podiumItem, styles.podiumSecond]}>
-                    <View style={styles.podiumBadge}>
-                      <Text style={styles.podiumRank}>2</Text>
-                    </View>
-                    <Image 
-                      source={{ uri: leaderboardData.topCreators[1].profilePic }} 
-                      style={styles.podiumImage}
-                    />
-                  </View>
-                  <Text style={[styles.podiumName, dynamicStyles.podiumName]}>Khaby</Text>
-                  <Text style={[styles.podiumStats, dynamicStyles.podiumStats]}>42.8M</Text>
-                </View>
-
-                <View style={styles.podiumColumn}>
-                  <View style={[styles.podiumItem, styles.podiumFirst]}>
-                    <View style={styles.podiumBadge}>
-                      <Ionicons name="trophy" size={Platform.OS === 'android' ? 20 : 24} color="#FFD700" />
-                    </View>
-                    <Image 
-                      source={{ uri: leaderboardData.topCreators[0].profilePic }} 
-                      style={styles.podiumImage}
-                    />
-                  </View>
-                  <Text style={[styles.podiumName, dynamicStyles.podiumName]}>Charli</Text>
-                  <Text style={[styles.podiumStats, dynamicStyles.podiumStats]}>58.2M</Text>
-                </View>
-
-                <View style={styles.podiumColumn}>
-                  <View style={[styles.podiumItem, styles.podiumThird]}>
-                    <View style={styles.podiumBadge}>
-                      <Text style={styles.podiumRank}>3</Text>
-                    </View>
-                    <Image 
-                      source={{ uri: leaderboardData.topCreators[2].profilePic }} 
-                      style={styles.podiumImage}
-                    />
-                  </View>
-                  <Text style={[styles.podiumName, dynamicStyles.podiumName]}>Bella</Text>
-                  <Text style={[styles.podiumStats, dynamicStyles.podiumStats]}>38.5M</Text>
-                </View>
+            {isLoadingRankings ? (
+              <View style={styles.podiumContainer}>
+                <ActivityIndicator size="large" color="#20D5EC" />
+                <Text style={[styles.sectionTitle, dynamicStyles.sectionTitle]}>Loading rankings...</Text>
               </View>
-            </View>
-            
-            {/* List for ranks 4-10 */}
-            <View style={styles.listSection}>
-              <Text style={[styles.listSectionTitle, dynamicStyles.listSectionTitle]}>4th - 10th Place</Text>
-              <FlatList
-                data={leaderboardData.topCreators.slice(3)}
-                renderItem={renderCreatorItem}
-                keyExtractor={item => item.id}
-                scrollEnabled={false}
-                style={styles.creatorsList}
-              />
-            </View>
+            ) : rankings && rankings.top_ten.length > 0 ? (
+              <>
+                <View style={styles.podiumContainer}>
+                  <Text style={[styles.sectionTitle, dynamicStyles.sectionTitle]}>Top Creators</Text>
+                  <View style={styles.podium}>
+                    {/* Second Place */}
+                    {rankings.top_ten.length >= 2 && (
+                      <View style={styles.podiumColumn}>
+                        <View style={[styles.podiumItem, styles.podiumSecond]}>
+                          <View style={styles.podiumBadge}>
+                            <Text style={styles.podiumRank}>2</Text>
+                          </View>
+                          <Image 
+                            source={{ 
+                              uri: rankings.top_ten[1].user_info.profile_picture
+                                ? buildStorageUrl(rankings.top_ten[1].user_info.profile_picture)
+                                : 'https://picsum.photos/100/100?random=' + rankings.top_ten[1].user_id
+                            }} 
+                            style={styles.podiumImage}
+                          />
+                        </View>
+                        <Text style={[styles.podiumName, dynamicStyles.podiumName]}>
+                          {rankings.top_ten[1].user_info.first_name || rankings.top_ten[1].user_info.user_name}
+                        </Text>
+                        <Text style={[styles.podiumStats, dynamicStyles.podiumStats]}>
+                          {formatNumber(rankings.top_ten[1].followers)}
+                        </Text>
+                      </View>
+                    )}
+
+                    {/* First Place */}
+                    {rankings.top_ten.length >= 1 && (
+                      <View style={styles.podiumColumn}>
+                        <View style={[styles.podiumItem, styles.podiumFirst]}>
+                          <View style={styles.podiumBadge}>
+                            <Ionicons name="trophy" size={Platform.OS === 'android' ? 20 : 24} color="#FFD700" />
+                          </View>
+                          <Image 
+                            source={{ 
+                              uri: rankings.top_ten[0].user_info.profile_picture
+                                ? buildStorageUrl(rankings.top_ten[0].user_info.profile_picture)
+                                : 'https://picsum.photos/100/100?random=' + rankings.top_ten[0].user_id
+                            }} 
+                            style={styles.podiumImage}
+                          />
+                        </View>
+                        <Text style={[styles.podiumName, dynamicStyles.podiumName]}>
+                          {rankings.top_ten[0].user_info.first_name || rankings.top_ten[0].user_info.user_name}
+                        </Text>
+                        <Text style={[styles.podiumStats, dynamicStyles.podiumStats]}>
+                          {formatNumber(rankings.top_ten[0].followers)}
+                        </Text>
+                      </View>
+                    )}
+
+                    {/* Third Place */}
+                    {rankings.top_ten.length >= 3 && (
+                      <View style={styles.podiumColumn}>
+                        <View style={[styles.podiumItem, styles.podiumThird]}>
+                          <View style={styles.podiumBadge}>
+                            <Text style={styles.podiumRank}>3</Text>
+                          </View>
+                          <Image 
+                            source={{ 
+                              uri: rankings.top_ten[2].user_info.profile_picture
+                                ? buildStorageUrl(rankings.top_ten[2].user_info.profile_picture)
+                                : 'https://picsum.photos/100/100?random=' + rankings.top_ten[2].user_id
+                            }} 
+                            style={styles.podiumImage}
+                          />
+                        </View>
+                        <Text style={[styles.podiumName, dynamicStyles.podiumName]}>
+                          {rankings.top_ten[2].user_info.first_name || rankings.top_ten[2].user_info.user_name}
+                        </Text>
+                        <Text style={[styles.podiumStats, dynamicStyles.podiumStats]}>
+                          {formatNumber(rankings.top_ten[2].followers)}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                </View>
+                
+                {/* List for ranks 4-10 */}
+                {rankings.top_ten.length > 3 && (
+                  <View style={styles.listSection}>
+                    <Text style={[styles.listSectionTitle, dynamicStyles.listSectionTitle]}>4th - 10th Place</Text>
+                    <FlatList
+                      data={rankings.top_ten.slice(3)}
+                      renderItem={renderCreatorItem}
+                      keyExtractor={item => item.user_id.toString()}
+                      scrollEnabled={false}
+                      style={styles.creatorsList}
+                    />
+                  </View>
+                )}
+              </>
+            ) : (
+              <View style={styles.podiumContainer}>
+                <Text style={[styles.sectionTitle, dynamicStyles.sectionTitle]}>No rankings available</Text>
+              </View>
+            )}
           </>
         )}
 

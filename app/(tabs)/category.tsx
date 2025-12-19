@@ -1,9 +1,10 @@
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useIsFocused } from '@react-navigation/native';
 import * as FileSystem from 'expo-file-system/legacy';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Dimensions, FlatList, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { buildApiUrl, buildStorageUrl, convertGsUrlToHttps, fetchWithAuth } from '../../constants/api';
@@ -48,9 +49,37 @@ export default function CategoryScreen() {
   const downloadingRef = useRef<Set<number>>(new Set());
   const previousVideoUrlsRef = useRef<Record<number, string>>({});
 
+  // Check for access token on mount - navigate to login if missing
   useEffect(() => {
-    fetchCategories();
-  }, []);
+    const checkAccessToken = async () => {
+      const accessToken = await AsyncStorage.getItem('accessToken');
+      if (!accessToken) {
+        // No access token - immediately navigate to login without showing any UI
+        router.replace('/auth/sign_in');
+        return;
+      }
+      // Token exists - proceed with fetching categories
+      fetchCategories();
+    };
+    
+    checkAccessToken();
+  }, [router]);
+
+  // Check for access token when screen comes into focus
+  useFocusEffect(
+    useCallback(() => {
+      const checkAccessToken = async () => {
+        const accessToken = await AsyncStorage.getItem('accessToken');
+        if (!accessToken) {
+          // No access token - immediately navigate to login
+          router.replace('/auth/sign_in');
+          return;
+        }
+      };
+      
+      checkAccessToken();
+    }, [router])
+  );
 
   const dynamicStyles = {
     safeArea: { backgroundColor: isDark ? '#000' : '#fff' },

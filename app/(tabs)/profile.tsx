@@ -263,10 +263,21 @@ export default function ProfileScreen() {
     }
   }, [router]);
 
-  // Initial fetch on mount
+  // Check for access token on mount - navigate to login if missing
   useEffect(() => {
-    fetchUserData(true);
-  }, [fetchUserData]);
+    const checkAccessToken = async () => {
+      const accessToken = await AsyncStorage.getItem('accessToken');
+      if (!accessToken) {
+        // No access token - immediately navigate to login without showing any UI
+        router.replace('/auth/sign_in');
+        return;
+      }
+      // Token exists - proceed with fetching user data
+      fetchUserData(true);
+    };
+    
+    checkAccessToken();
+  }, [router, fetchUserData]);
 
   // Quietly refresh posts without showing loader
   const refreshPostsQuietly = useCallback(async () => {
@@ -276,38 +287,69 @@ export default function ProfileScreen() {
   // Set up interval to fetch user data every 10 seconds while on profile page
   useFocusEffect(
     useCallback(() => {
-      // Initial fetch when page comes into focus (if not first load)
-      if (!isFirstLoad.current) {
-        fetchUserData(false);
-        // Also refresh posts quietly
-        refreshPostsQuietly();
-      }
+      const checkAndSetup = async () => {
+        // Check for access token first
+        const accessToken = await AsyncStorage.getItem('accessToken');
+        if (!accessToken) {
+          // No access token - immediately navigate to login
+          router.replace('/auth/sign_in');
+          return null;
+        }
 
-      // Set up interval to fetch every 10 seconds
-      const intervalId = setInterval(() => {
-        console.log('[PROFILE] Interval: Fetching user data...');
-        fetchUserData(false);
-      }, 10000); // 10 seconds
+        // Initial fetch when page comes into focus (if not first load)
+        if (!isFirstLoad.current) {
+          fetchUserData(false);
+          // Also refresh posts quietly
+          refreshPostsQuietly();
+        }
 
-      // Cleanup interval when page loses focus or component unmounts
-      return () => {
-        console.log('[PROFILE] Clearing interval');
-        clearInterval(intervalId);
+        // Set up interval to fetch every 10 seconds
+        const intervalId = setInterval(() => {
+          console.log('[PROFILE] Interval: Fetching user data...');
+          fetchUserData(false);
+        }, 10000); // 10 seconds
+
+        // Return cleanup function
+        return () => {
+          console.log('[PROFILE] Clearing interval');
+          clearInterval(intervalId);
+        };
       };
-    }, [fetchUserData, refreshPostsQuietly])
+
+      let cleanupFn: (() => void) | null = null;
+      checkAndSetup().then((cleanup) => {
+        if (cleanup) cleanupFn = cleanup;
+      });
+
+      return () => {
+        if (cleanupFn) cleanupFn();
+      };
+    }, [router, fetchUserData, refreshPostsQuietly])
   );
 
   // Refresh posts quietly when screen comes into focus (after first load)
   useFocusEffect(
     useCallback(() => {
-      // Skip on first load - that's handled by useEffect above
-      if (isFirstLoad.current) {
-        return;
-      }
+      const checkAndRefresh = async () => {
+        // Check for access token first
+        const accessToken = await AsyncStorage.getItem('accessToken');
+        if (!accessToken) {
+          // No access token - immediately navigate to login
+          router.replace('/auth/sign_in');
+          return;
+        }
 
-      // Also refresh posts quietly
-      refreshPostsQuietly();
-    }, [])
+        // Skip on first load - that's handled by useEffect above
+        if (isFirstLoad.current) {
+          return;
+        }
+
+        // Also refresh posts quietly
+        refreshPostsQuietly();
+      };
+
+      checkAndRefresh();
+    }, [router, refreshPostsQuietly])
   );
 
   // Fetch user posts

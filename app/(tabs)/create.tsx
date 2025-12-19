@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import Slider from '@react-native-community/slider';
 import { Audio } from 'expo-av';
 import { Camera, CameraType, CameraView, useCameraPermissions } from 'expo-camera';
@@ -504,6 +505,20 @@ export default function CreateScreen() {
   const MAX_RECORDING_DURATION = 240; // 4 minutes in seconds
   const MAX_FILE_SIZE_MB = 100;
 
+  // Check for access token on mount - navigate to login if missing
+  useEffect(() => {
+    const checkAccessToken = async () => {
+      const accessToken = await AsyncStorage.getItem('accessToken');
+      if (!accessToken) {
+        // No access token - immediately navigate to login without showing any UI
+        router.replace('/auth/sign_in');
+        return;
+      }
+    };
+    
+    checkAccessToken();
+  }, [router]);
+
   // Reset all video editing states
   const resetVideoEditingState = useCallback(() => {
     setVideoDuration(0);
@@ -522,25 +537,37 @@ export default function CreateScreen() {
   // Reset state when screen comes into focus
   useFocusEffect(
     useCallback(() => {
-      // Reset all states when screen is focused
-      setShowCamera(true);
-      setIsRecording(false);
-      setIsCameraReady(false);
-      setCameraMode('picture');
-      setCapturedPhoto(null);
-      setCapturedVideo(null);
-      setRecordingDuration(0);
-      setShowFileSizeError(false);
-      recordingPromiseRef.current = null;
-      recordingStartTimeRef.current = 0;
-      
-      // Reset video editing state
-      resetVideoEditingState();
-      
-      if (recordingTimerRef.current) {
-        clearInterval(recordingTimerRef.current);
-        recordingTimerRef.current = null;
-      }
+      const checkAndReset = async () => {
+        // Check for access token first
+        const accessToken = await AsyncStorage.getItem('accessToken');
+        if (!accessToken) {
+          // No access token - immediately navigate to login
+          router.replace('/auth/sign_in');
+          return;
+        }
+
+        // Reset all states when screen is focused
+        setShowCamera(true);
+        setIsRecording(false);
+        setIsCameraReady(false);
+        setCameraMode('picture');
+        setCapturedPhoto(null);
+        setCapturedVideo(null);
+        setRecordingDuration(0);
+        setShowFileSizeError(false);
+        recordingPromiseRef.current = null;
+        recordingStartTimeRef.current = 0;
+        
+        // Reset video editing state
+        resetVideoEditingState();
+        
+        if (recordingTimerRef.current) {
+          clearInterval(recordingTimerRef.current);
+          recordingTimerRef.current = null;
+        }
+      };
+
+      checkAndReset();
 
       // Cleanup when screen loses focus
       return () => {
@@ -566,7 +593,7 @@ export default function CreateScreen() {
           cameraReadyTimeoutRef.current = null;
         }
       };
-    }, [resetVideoEditingState, isRecording])
+    }, [router, resetVideoEditingState, isRecording])
   );
 
   const handleClose = () => {

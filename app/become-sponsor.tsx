@@ -1,9 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Alert, FlatList, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
+import { Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as ImagePicker from 'expo-image-picker';
 
 const categories = [
   { id: 'dance', name: 'Dance' },
@@ -62,8 +62,8 @@ export default function BecomeSponsorScreen() {
   };
 
   const pickVideo = async () => {
-    if (videos.length >= 3) {
-      Alert.alert('Limit Reached', 'You can only upload up to 3 videos');
+    if (videos.length >= 1) {
+      Alert.alert('Limit Reached', 'You can only upload 1 video');
       return;
     }
 
@@ -211,12 +211,12 @@ export default function BecomeSponsorScreen() {
           </View>
 
           {/* Video Upload */}
-          <View style={styles.section}>
+          <View style={[styles.section, styles.videoSection]}>
             <Text style={[styles.sectionTitle, dynamicStyles.sectionTitle]}>
               Upload Videos <Text style={styles.required}>*</Text>
             </Text>
-            <Text style={[styles.sectionSubtitle, dynamicStyles.sectionSubtitle]}>
-              Upload up to 3 video ads (at least 1 required)
+            <Text style={[styles.sectionSubtitle, dynamicStyles.sectionSubtitle, styles.videoSubtitle]}>
+              Upload 1 video ad (required)
             </Text>
             
             <View style={styles.videosContainer}>
@@ -237,13 +237,18 @@ export default function BecomeSponsorScreen() {
                 </View>
               ))}
               
-              {videos.length < 3 && (
+              {videos.length < 1 && (
                 <Pressable
                   style={[styles.videoPlaceholder, dynamicStyles.videoPlaceholder, styles.addVideoButton]}
                   onPress={pickVideo}
                 >
-                  <Ionicons name="add-circle-outline" size={32} color="#20D5EC" />
+                  <View style={styles.addVideoIconContainer}>
+                    <Ionicons name="add" size={40} color="#20D5EC" />
+                  </View>
                   <Text style={[styles.addVideoText, { color: '#20D5EC' }]}>Add Video</Text>
+                  <Text style={[styles.addVideoSubtext, { color: isDark ? '#666' : '#999' }]}>
+                    Tap to select from library
+                  </Text>
                 </Pressable>
               )}
             </View>
@@ -314,11 +319,17 @@ const styles = StyleSheet.create({
   },
   infoSection: {
     alignItems: 'center',
-    marginBottom: 32,
+    marginBottom: 0,
     paddingVertical: 20,
   },
   section: {
     marginBottom: 32,
+  },
+  videoSection: {
+    marginBottom: 0,
+  },
+  videoSubtitle: {
+    marginBottom: 8,
   },
   sectionTitle: {
     fontSize: 18,
@@ -394,7 +405,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 12,
-    marginTop: 12,
+    marginTop: 8,
   },
   videoItem: {
     position: 'relative',
@@ -404,16 +415,30 @@ const styles = StyleSheet.create({
     width: '100%',
     aspectRatio: 9 / 16,
     backgroundColor: '#f8f9fa',
-    borderRadius: 12,
-    borderWidth: 1,
+    borderRadius: 16,
+    borderWidth: 2,
     borderColor: '#e9ecef',
     borderStyle: 'dashed',
     alignItems: 'center',
     justifyContent: 'center',
+    padding: 20,
   },
   addVideoButton: {
     borderColor: '#20D5EC',
     borderWidth: 2,
+    backgroundColor: 'rgba(32, 213, 236, 0.05)',
+  },
+  addVideoIconContainer: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    backgroundColor: 'rgba(32, 213, 236, 0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
+    borderWidth: 2,
+    borderColor: '#20D5EC',
+    borderStyle: 'dashed',
   },
   videoNumber: {
     fontSize: 12,
@@ -421,10 +446,23 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   addVideoText: {
-    fontSize: 14,
-    fontWeight: '600',
+    fontSize: 16,
+    fontWeight: '700',
     color: '#20D5EC',
-    marginTop: 8,
+    marginBottom: 4,
+    textAlign: 'center',
+  },
+  addVideoSubtext: {
+    fontSize: 12,
+    color: '#999',
+    textAlign: 'center',
+    marginTop: 4,
+  },
+  addVideoSubtext: {
+    fontSize: 12,
+    color: '#999',
+    textAlign: 'center',
+    marginTop: 4,
   },
   removeVideoButton: {
     position: 'absolute',
@@ -438,6 +476,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#f8f9fa',
     borderRadius: 12,
     padding: 16,
+    marginTop: 0,
     marginBottom: 24,
     gap: 12,
   },
