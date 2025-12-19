@@ -390,6 +390,7 @@ const UploadStatusIndicator = memo(({ uploadStatus }: { uploadStatus: any }) => 
 UploadStatusIndicator.displayName = 'UploadStatusIndicator';
 
 export default function HomeScreen() {
+  const router = useRouter();
   const [currentVideoIndex, setCurrentVideoIndex] = useState(0);
   const flatListRef = useRef<FlatList>(null);
   const insets = useSafeAreaInsets();
@@ -402,7 +403,7 @@ export default function HomeScreen() {
   const [preloadedVideos, setPreloadedVideos] = useState<CachedVideos>({});
   const preloadingRef = useRef(new Set<string>());
   const [videoData, setVideoData] = useState<VideoItem[]>([]);
-  const [isLoadingVideos, setIsLoadingVideos] = useState(true);
+  const [isLoadingVideos, setIsLoadingVideos] = useState(false); // Start as false - app is immediately functional
   
   // Refs to avoid dependency on state in effects (prevents cascading re-renders)
   const cachedVideosRef = useRef(cachedVideos);
@@ -3388,7 +3389,10 @@ useEffect(() => {
         <UploadStatusIndicator uploadStatus={memoizedUploadStatus} />
         
         <View style={[styles.topNav, { top: topNavTop }]}>
-          <Pressable style={styles.navIconButton}>
+          <Pressable 
+            style={styles.navIconButton}
+            onPress={() => router.push('/notifications' as any)}
+          >
             <Ionicons name="notifications-outline" size={24} color="#fff" />
           </Pressable>
           <View style={styles.navCenterButtons}>
@@ -3405,62 +3409,80 @@ useEffect(() => {
           </Pressable>
         </View>
 
-        {isLoadingVideos ? (
-          <View style={styles.loadingContainer}>
-            <ActivityIndicator size="large" color="#20D5EC" />
-            <Text style={styles.loadingText}>Loading videos...</Text>
+        {/* Show loading indicator at top (non-blocking) */}
+        {isLoadingVideos && videoData.length === 0 && (
+          <View style={styles.topLoadingIndicator}>
+            <ActivityIndicator size="small" color="#20D5EC" />
+            <Text style={styles.topLoadingText}>Loading videos...</Text>
           </View>
-        ) : videoData.length === 0 ? (
-          <View style={styles.emptyContainer}>
-            <Text style={styles.emptyText}>No videos available</Text>
-          </View>
-        ) : (
-          <FlatList
-            ref={flatListRef}
-            data={videoData}
-            renderItem={({ item, index }) => (
-              <VideoItem 
-                item={item} 
-                index={index} 
-                navBarHeight={navBarHeight}
-                selectOptimalVideoUrl={selectOptimalVideoUrl}
-                networkInfo={networkInfo}
-                addToMemoryCache={addToMemoryCache}
-                preloadVideo={preloadVideo}
-              />
-            )}
-            keyExtractor={(item, index) => `${item.id}-${index}`}
-            pagingEnabled
-            showsVerticalScrollIndicator={false}
-            onViewableItemsChanged={onViewableItemsChanged}
-            viewabilityConfig={viewabilityConfig}
-            snapToInterval={height - navBarHeight}
-            snapToAlignment="start"
-            decelerationRate="fast"
-            onEndReached={() => {
-              // Load more posts when user scrolls to the end
-              if (hasMorePosts && !isLoadingMore && !isLoadingVideos) {
-                fetchPosts(postsOffset, true);
-              }
-            }}
-            onEndReachedThreshold={0.5}
-            ListFooterComponent={() => {
-              if (isLoadingMore) {
-                return (
-                  <View style={{ paddingVertical: 20, alignItems: 'center' }}>
-                    <ActivityIndicator size="small" color="#20D5EC" />
-                  </View>
-                );
-              }
-              return null;
-            }}
-            getItemLayout={(data, index) => ({
-              length: height - navBarHeight,
-              offset: (height - navBarHeight) * index,
-              index,
-            })}
-          />
         )}
+
+        {/* Always show FlatList - app is immediately functional */}
+        <FlatList
+          ref={flatListRef}
+          data={videoData}
+          renderItem={({ item, index }) => (
+            <VideoItem 
+              item={item} 
+              index={index} 
+              navBarHeight={navBarHeight}
+              selectOptimalVideoUrl={selectOptimalVideoUrl}
+              networkInfo={networkInfo}
+              addToMemoryCache={addToMemoryCache}
+              preloadVideo={preloadVideo}
+            />
+          )}
+          keyExtractor={(item, index) => `${item.id}-${index}`}
+          pagingEnabled
+          showsVerticalScrollIndicator={false}
+          onViewableItemsChanged={onViewableItemsChanged}
+          viewabilityConfig={viewabilityConfig}
+          snapToInterval={height - navBarHeight}
+          snapToAlignment="start"
+          decelerationRate="fast"
+          onEndReached={() => {
+            // Load more posts when user scrolls to the end
+            if (hasMorePosts && !isLoadingMore && !isLoadingVideos) {
+              fetchPosts(postsOffset, true);
+            }
+          }}
+          onEndReachedThreshold={0.5}
+          ListEmptyComponent={() => {
+            // Show empty state only when not loading and no data
+            if (!isLoadingVideos && videoData.length === 0) {
+              return (
+                <View style={styles.emptyContainer}>
+                  <Text style={styles.emptyText}>No videos available</Text>
+                </View>
+              );
+            }
+            // Show loading state in center when loading and no data yet
+            if (isLoadingVideos && videoData.length === 0) {
+              return (
+                <View style={styles.loadingContainer}>
+                  <ActivityIndicator size="large" color="#20D5EC" />
+                  <Text style={styles.loadingText}>Loading videos...</Text>
+                </View>
+              );
+            }
+            return null;
+          }}
+          ListFooterComponent={() => {
+            if (isLoadingMore) {
+              return (
+                <View style={{ paddingVertical: 20, alignItems: 'center' }}>
+                  <ActivityIndicator size="small" color="#20D5EC" />
+                </View>
+              );
+            }
+            return null;
+          }}
+          getItemLayout={(data, index) => ({
+            length: height - navBarHeight,
+            offset: (height - navBarHeight) * index,
+            index,
+          })}
+        />
           <SignUp 
           visible={showSignUpModal} 
           onClose={() => setShowSignUpModal(false)}
@@ -3959,17 +3981,36 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: '#000',
+    minHeight: height - 200, // Ensure it takes up space in FlatList
   },
   loadingText: {
     color: '#fff',
     marginTop: 16,
     fontSize: 16,
   },
+  topLoadingIndicator: {
+    position: 'absolute',
+    top: Platform.OS === 'ios' ? 90 : 65,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 8,
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    zIndex: 999,
+  },
+  topLoadingText: {
+    color: '#fff',
+    marginLeft: 8,
+    fontSize: 14,
+  },
   emptyContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: '#000',
+    minHeight: height - 200, // Ensure it takes up space in FlatList
   },
   emptyText: {
     color: '#fff',

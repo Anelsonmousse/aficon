@@ -29,6 +29,7 @@ function RootLayoutContent() {
         <Stack.Screen name="help-center" options={{ headerShown: false, presentation: 'card' }} />
         <Stack.Screen name="become-sponsor" options={{ headerShown: false, presentation: 'card' }} />
         <Stack.Screen name="upload" options={{ headerShown: false, presentation: 'card' }} />
+        <Stack.Screen name="notifications" options={{ headerShown: false, presentation: 'card' }} />
         <Stack.Screen 
           name="category-videos" 
           options={{ 

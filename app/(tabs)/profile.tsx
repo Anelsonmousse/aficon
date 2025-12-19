@@ -4,6 +4,7 @@ import { FontAwesome, Ionicons, MaterialIcons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import { useFocusEffect, useRouter } from 'expo-router';
+import { VideoView, useVideoPlayer } from 'expo-video';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Dimensions, FlatList, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -128,7 +129,14 @@ export default function ProfileScreen() {
 
   const onFullScreenViewableItemsChanged = useRef(({ viewableItems }: any) => {
     if (viewableItems.length > 0) {
-      setFullScreenIndex(viewableItems[0].index);
+      const newIndex = viewableItems[0].index;
+      // Only update if index actually changed
+      setFullScreenIndex(prevIndex => {
+        if (prevIndex !== newIndex) {
+          return newIndex;
+        }
+        return prevIndex;
+      });
     }
   }).current;
 
@@ -284,6 +292,116 @@ export default function ProfileScreen() {
     await fetchUserPosts(0, false, false);
   }, []);
 
+  // Background fetch to update videos and thumbnails every 5 seconds
+  const backgroundFetchVideos = useCallback(async () => {
+    try {
+      const token = await AsyncStorage.getItem('accessToken');
+      if (!token) {
+        return;
+      }
+
+      // Get user_id from saved user data in AsyncStorage
+      let userId: number | null = null;
+      const savedUserId = await AsyncStorage.getItem('userId');
+      if (savedUserId) {
+        userId = parseInt(savedUserId, 10) || null;
+      }
+      
+      if (!userId) {
+        const savedUserData = await AsyncStorage.getItem('userData');
+        if (savedUserData) {
+          try {
+            const userDataObj = JSON.parse(savedUserData);
+            userId = userDataObj.id || null;
+          } catch (e) {
+            console.error('Error parsing userData from AsyncStorage:', e);
+          }
+        }
+      }
+      
+      if (!userId) {
+        userId = userData.id || null;
+      }
+      
+      if (!userId) {
+        return;
+      }
+
+      // Fetch latest videos (first page only for background updates)
+      const url = `${buildApiUrl(`api/activites/posts/users/${userId}/`)}?limit=10&offset=0`;
+      
+      const response = await fetchWithAuth(url, {
+        method: 'GET',
+        headers: {
+          'accept': 'application/json',
+        },
+      });
+
+      if (response.ok) {
+        const data: PostsResponse = await response.json();
+        
+        if (data.data && data.data.length > 0) {
+          const formatNumber = (num: number): string => {
+            if (num >= 1000000) {
+              return `${(num / 1000000).toFixed(1)}M`;
+            } else if (num >= 1000) {
+              return `${(num / 1000).toFixed(1)}K`;
+            }
+            return num.toString();
+          };
+
+          const mappedVideos: VideoItem[] = data.data.map((post) => {
+            const thumbnailUrl = post.thumbnail 
+              ? convertGsUrlToHttps(buildStorageUrl(post.thumbnail))
+              : '';
+            // Use HLS directly - no caching, no conversion to MP4
+            const videoUrl = post.hls_media 
+              ? convertGsUrlToHttps(buildStorageUrl(post.hls_media))
+              : (post.source_media ? buildStorageUrl(post.source_media) : '');
+            
+            return {
+              id: post.id.toString(),
+              thumbnail: thumbnailUrl,
+              videoUrl: videoUrl,
+              views: formatNumber(0),
+              likes: formatNumber(post.likes),
+              votes: formatNumber(post.votes),
+              comments: formatNumber(post.comments),
+              saves: formatNumber(post.saves),
+              shares: formatNumber(0),
+            };
+          });
+
+          // Intelligently merge: update existing videos and add new ones
+          setProfileVideos(prev => {
+            const existingIds = new Set(prev.map(v => v.id));
+            const newVideos: VideoItem[] = [];
+            const updatedVideos = prev.map(existingVideo => {
+              const updatedVideo = mappedVideos.find(v => v.id === existingVideo.id);
+              if (updatedVideo) {
+                // Update existing video with new thumbnail and stats
+                return updatedVideo;
+              }
+              return existingVideo;
+            });
+
+            // Add new videos that don't exist yet
+            mappedVideos.forEach(video => {
+              if (!existingIds.has(video.id)) {
+                newVideos.push(video);
+              }
+            });
+
+            // Combine: updated existing videos + new videos at the beginning
+            return [...newVideos, ...updatedVideos];
+          });
+        }
+      }
+    } catch (error) {
+      console.error('[PROFILE] Background fetch videos error:', error);
+    }
+  }, [userData.id]);
+
   // Set up interval to fetch user data every 10 seconds while on profile page
   useFocusEffect(
     useCallback(() => {
@@ -303,16 +421,23 @@ export default function ProfileScreen() {
           refreshPostsQuietly();
         }
 
-        // Set up interval to fetch every 10 seconds
-        const intervalId = setInterval(() => {
+        // Set up interval to fetch user data every 10 seconds
+        const userDataIntervalId = setInterval(() => {
           console.log('[PROFILE] Interval: Fetching user data...');
           fetchUserData(false);
         }, 10000); // 10 seconds
 
+        // Set up interval to fetch videos every 5 seconds (background update)
+        const videosIntervalId = setInterval(() => {
+          console.log('[PROFILE] Background: Fetching videos...');
+          backgroundFetchVideos();
+        }, 5000); // 5 seconds
+
         // Return cleanup function
         return () => {
-          console.log('[PROFILE] Clearing interval');
-          clearInterval(intervalId);
+          console.log('[PROFILE] Clearing intervals');
+          clearInterval(userDataIntervalId);
+          clearInterval(videosIntervalId);
         };
       };
 
@@ -324,7 +449,7 @@ export default function ProfileScreen() {
       return () => {
         if (cleanupFn) cleanupFn();
       };
-    }, [router, fetchUserData, refreshPostsQuietly])
+    }, [router, fetchUserData, refreshPostsQuietly, backgroundFetchVideos])
   );
 
   // Refresh posts quietly when screen comes into focus (after first load)
@@ -423,9 +548,10 @@ export default function ProfileScreen() {
             const thumbnailUrl = post.thumbnail 
               ? convertGsUrlToHttps(buildStorageUrl(post.thumbnail))
               : '';
+            // Use HLS directly - no caching, no conversion to MP4
             const videoUrl = post.hls_media 
               ? convertGsUrlToHttps(buildStorageUrl(post.hls_media))
-              : buildStorageUrl(post.source_media);
+              : (post.source_media ? buildStorageUrl(post.source_media) : '');
             
             return {
               id: post.id.toString(),
@@ -809,64 +935,156 @@ export default function ProfileScreen() {
     );
   };
 
-  const renderFullScreenItem = ({ item, index }: { item: typeof profileVideos[0], index: number }) => {
-    const bottomStatsHeight = 60; // Approximate height of bottom stats
-    const imageHeight = windowDimensions.height - (Platform.OS === 'ios' ? 40 : 0) - bottomStatsHeight;
+  const FullScreenVideoItem = ({ item, index }: { item: typeof profileVideos[0], index: number }) => {
+    const isActive = fullScreenIndex === index;
+    const hasInitiatedPlayRef = useRef(false);
+    const lastActiveStateRef = useRef<boolean | null>(null);
+    const isBufferingRef = useRef(false);
     
+    // Use HLS directly - no caching
+    const player = useVideoPlayer(item.videoUrl, (player) => {
+      player.loop = true;
+      player.muted = false;
+      // Allow playback to pause when buffer runs out
+      player.staysActiveInBackground = false;
+    });
+
+    // Handle buffering - pause when buffer runs out, resume when buffer is ready
+    useEffect(() => {
+      if (!player || !isActive) return;
+
+      const subscription = player.addListener('statusChange', (status: any) => {
+        // If video is playing but buffer runs out, it will pause automatically
+        // When buffer is ready again, resume playback
+        if (status.status === 'readyToPlay' && isActive && !hasInitiatedPlayRef.current) {
+          try {
+            player.muted = false;
+            player.play();
+            hasInitiatedPlayRef.current = true;
+            isBufferingRef.current = false;
+          } catch (error) {
+            console.error('Error playing video:', error);
+          }
+        } else if (status.status === 'loading' && isActive) {
+          // Video is buffering - it will pause automatically when buffer runs out
+          isBufferingRef.current = true;
+        } else if (status.status === 'readyToPlay' && isActive && isBufferingRef.current) {
+          // Buffer is ready again - resume playback
+          try {
+            if (!player.playing) {
+              player.play();
+            }
+            isBufferingRef.current = false;
+          } catch (error) {
+            console.error('Error resuming video after buffer:', error);
+          }
+        }
+      });
+
+      return () => {
+        subscription?.remove();
+      };
+    }, [player, isActive]);
+
+    useEffect(() => {
+      // Only update if the active state actually changed
+      if (lastActiveStateRef.current === isActive) {
+        return;
+      }
+      
+      lastActiveStateRef.current = isActive;
+      
+      if (!player) return;
+
+      if (isActive) {
+        // Reset play state when becoming active
+        hasInitiatedPlayRef.current = false;
+        isBufferingRef.current = false;
+        
+        // Try to play immediately if player is ready
+        if (player.status === 'readyToPlay') {
+          try {
+            player.muted = false;
+            player.play();
+            hasInitiatedPlayRef.current = true;
+          } catch (error) {
+            console.error('Error playing video:', error);
+            hasInitiatedPlayRef.current = false;
+          }
+        }
+      } else {
+        // Pause when not active
+        try {
+          player.pause();
+          player.muted = true;
+          hasInitiatedPlayRef.current = false;
+          isBufferingRef.current = false;
+        } catch (error) {
+          console.error('Error pausing video:', error);
+        }
+      }
+    }, [isActive, player]);
+
     return (
-    <View style={[styles.fullScreenItem, { height: windowDimensions.height }]}>
-      <Image 
-        source={{ uri: item.thumbnail }} 
-        style={[styles.fullScreenImage, { height: imageHeight }]}
-        resizeMode="cover"
-      />
-      <View style={styles.fullScreenNavBar}>
-        <Pressable style={styles.fullScreenBackButton} onPress={closeFullScreen}>
-          <Ionicons name="arrow-back" size={24} color="#fff" />
-        </Pressable>
-        <TextInput
-          style={styles.fullScreenSearchInput}
-          placeholder="Find related content"
-          placeholderTextColor="#999"
+      <View style={[styles.fullScreenItem, { height: windowDimensions.height }]}>
+        <VideoView
+          player={player}
+          style={styles.fullScreenVideo}
+          contentFit="cover"
+          nativeControls={false}
+          allowsFullscreen={false}
         />
-        <Pressable style={styles.fullScreenSearchButton}>
-          <Text style={styles.fullScreenSearchButtonText}>Search</Text>
-        </Pressable>
-      </View>
-      <View style={styles.fullScreenActionButtons}>
-        <Pressable style={styles.fullScreenActionButton}>
-          <Ionicons name="checkmark-circle" size={32} color="#fff" />
-          <Text style={styles.fullScreenActionCount}>{item.votes}</Text>
-        </Pressable>
-        <Pressable style={styles.fullScreenActionButton}>
-          <Ionicons name="heart" size={32} color="#fff" />
-          <Text style={styles.fullScreenActionCount}>{item.likes}</Text>
-        </Pressable>
-        <Pressable style={styles.fullScreenActionButton}>
-          <Ionicons name="chatbubble" size={28} color="#fff" />
-          <Text style={styles.fullScreenActionCount}>{item.comments}</Text>
-        </Pressable>
-        <Pressable style={styles.fullScreenActionButton}>
-          <FontAwesome name="bookmark" size={28} color="#fff" />
-          <Text style={styles.fullScreenActionCount}>{item.saves}</Text>
-        </Pressable>
-        <Pressable style={styles.fullScreenActionButton}>
-          <Ionicons name="share-social" size={28} color="#fff" />
-          <Text style={styles.fullScreenActionCount}>{item.shares}</Text>
-        </Pressable>
-      </View>
-      <View style={styles.fullScreenBottomStats}>
-        <View style={styles.fullScreenBottomStat}>
-          <Ionicons name="play-circle" size={18} color="#fff" />
-          <Text style={styles.fullScreenBottomStatText}>{item.views} views</Text>
+        <View style={styles.fullScreenNavBar}>
+          <Pressable style={styles.fullScreenBackButton} onPress={closeFullScreen}>
+            <Ionicons name="arrow-back" size={24} color="#fff" />
+          </Pressable>
+          <TextInput
+            style={styles.fullScreenSearchInput}
+            placeholder="Find related content"
+            placeholderTextColor="#999"
+          />
+          <Pressable style={styles.fullScreenSearchButton}>
+            <Text style={styles.fullScreenSearchButtonText}>Search</Text>
+          </Pressable>
         </View>
-        <Pressable style={styles.fullScreenAnalyticsButton}>
-          <Ionicons name="stats-chart" size={18} color="#fff" />
-          <Text style={styles.fullScreenAnalyticsText}>View analytics</Text>
-        </Pressable>
+        <View style={styles.fullScreenActionButtons}>
+          <Pressable style={styles.fullScreenActionButton}>
+            <Ionicons name="checkmark-circle" size={32} color="#fff" />
+            <Text style={styles.fullScreenActionCount}>{item.votes}</Text>
+          </Pressable>
+          <Pressable style={styles.fullScreenActionButton}>
+            <Ionicons name="heart" size={32} color="#fff" />
+            <Text style={styles.fullScreenActionCount}>{item.likes}</Text>
+          </Pressable>
+          <Pressable style={styles.fullScreenActionButton}>
+            <Ionicons name="chatbubble" size={28} color="#fff" />
+            <Text style={styles.fullScreenActionCount}>{item.comments}</Text>
+          </Pressable>
+          <Pressable style={styles.fullScreenActionButton}>
+            <FontAwesome name="bookmark" size={28} color="#fff" />
+            <Text style={styles.fullScreenActionCount}>{item.saves}</Text>
+          </Pressable>
+          <Pressable style={styles.fullScreenActionButton}>
+            <Ionicons name="share-social" size={28} color="#fff" />
+            <Text style={styles.fullScreenActionCount}>{item.shares}</Text>
+          </Pressable>
+        </View>
+        <View style={styles.fullScreenBottomStats}>
+          <View style={styles.fullScreenBottomStat}>
+            <Ionicons name="play-circle" size={18} color="#fff" />
+            <Text style={styles.fullScreenBottomStatText}>{item.views} views</Text>
+          </View>
+          <Pressable style={styles.fullScreenAnalyticsButton}>
+            <Ionicons name="stats-chart" size={18} color="#fff" />
+            <Text style={styles.fullScreenAnalyticsText}>View analytics</Text>
+          </Pressable>
+        </View>
       </View>
-    </View>
     );
+  };
+
+  const renderFullScreenItem = ({ item, index }: { item: typeof profileVideos[0], index: number }) => {
+    return <FullScreenVideoItem item={item} index={index} />;
   };
 
   const renderLikedContent = () => (
@@ -1521,6 +1739,16 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
+  },
+  fullScreenVideo: {
+    width: '100%',
+    height: '100%',
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: '#000',
   },
   fullScreenNavBar: {
     position: 'absolute',
