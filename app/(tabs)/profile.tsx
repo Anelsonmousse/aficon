@@ -96,7 +96,7 @@ export default function ProfileScreen() {
     id: 0,
     username: '',
     displayName: '',
-    bio: 'Digital Creator 🎬\nFollow for daily content!\n📧: contact@example.com',
+    bio: '',
     followers: '0',
     following: '0',
     likes: '0',
@@ -211,7 +211,7 @@ export default function ProfileScreen() {
         // Combine first_name and last_name for displayName
         const displayName = data.first_name && data.last_name 
           ? `${data.first_name} ${data.last_name}`.trim()
-          : data.first_name || data.last_name || 'User';
+          : data.first_name || data.last_name || '...';
         
         // Build profile picture URL if available
         const profilePictureUrl = data.profile_picture 
@@ -233,7 +233,7 @@ export default function ProfileScreen() {
           username: data.user_name || '',
           displayName: displayName,
           profilePicture: profilePictureUrl,
-          bio: data.bio || prevData.bio || '',
+          bio: data.bio || '',
           followers: formatNumber(data.followers || 0),
           following: formatNumber(data.following || 0),
           likes: formatNumber(data.likes || 0),
@@ -279,11 +279,6 @@ export default function ProfileScreen() {
     checkAccessToken();
   }, [router, fetchUserData]);
 
-  // Quietly refresh posts without showing loader
-  const refreshPostsQuietly = useCallback(async () => {
-    await fetchUserPosts(0, false, false);
-  }, []);
-
   // Set up interval to fetch user data every 10 seconds while on profile page
   useFocusEffect(
     useCallback(() => {
@@ -299,8 +294,6 @@ export default function ProfileScreen() {
         // Initial fetch when page comes into focus (if not first load)
         if (!isFirstLoad.current) {
           fetchUserData(false);
-          // Also refresh posts quietly
-          refreshPostsQuietly();
         }
 
         // Set up interval to fetch every 10 seconds
@@ -324,32 +317,7 @@ export default function ProfileScreen() {
       return () => {
         if (cleanupFn) cleanupFn();
       };
-    }, [router, fetchUserData, refreshPostsQuietly])
-  );
-
-  // Refresh posts quietly when screen comes into focus (after first load)
-  useFocusEffect(
-    useCallback(() => {
-      const checkAndRefresh = async () => {
-        // Check for access token first
-        const accessToken = await AsyncStorage.getItem('accessToken');
-        if (!accessToken) {
-          // No access token - immediately navigate to login
-          router.replace('/auth/sign_in');
-          return;
-        }
-
-        // Skip on first load - that's handled by useEffect above
-        if (isFirstLoad.current) {
-          return;
-        }
-
-        // Also refresh posts quietly
-        refreshPostsQuietly();
-      };
-
-      checkAndRefresh();
-    }, [router, refreshPostsQuietly])
+    }, [router, fetchUserData])
   );
 
   // Fetch user posts
@@ -461,6 +429,73 @@ export default function ProfileScreen() {
     }
   };
 
+  // Quietly refresh posts without showing loader
+  const refreshPostsQuietly = useCallback(async () => {
+    await fetchUserPosts(0, false, false);
+  }, []);
+
+  // Refresh posts quietly when screen comes into focus (after first load)
+  useFocusEffect(
+    useCallback(() => {
+      const checkAndRefresh = async () => {
+        // Check for access token first
+        const accessToken = await AsyncStorage.getItem('accessToken');
+        if (!accessToken) {
+          // No access token - immediately navigate to login
+          router.replace('/auth/sign_in');
+          return;
+        }
+
+        // Skip on first load - that's handled by useEffect above
+        if (isFirstLoad.current) {
+          return;
+        }
+
+        // Also refresh posts quietly
+        refreshPostsQuietly();
+      };
+
+      checkAndRefresh();
+    }, [router, refreshPostsQuietly])
+  );
+
+  // Set up interval to fetch posts every 20 seconds while on profile page
+  useFocusEffect(
+    useCallback(() => {
+      const checkAndSetup = async () => {
+        // Check for access token first
+        const accessToken = await AsyncStorage.getItem('accessToken');
+        if (!accessToken) {
+          return null;
+        }
+
+        // Fetch posts immediately when page comes into focus
+        refreshPostsQuietly();
+
+        // Set up interval to fetch posts every 20 seconds
+        const intervalId = setInterval(() => {
+          console.log('[PROFILE] Interval: Fetching posts quietly...');
+          refreshPostsQuietly();
+        }, 20000); // 20 seconds
+
+        // Return cleanup function
+        return () => {
+          console.log('[PROFILE] Clearing posts interval');
+          clearInterval(intervalId);
+        };
+      };
+
+      let cleanupFn: (() => void) | null = null;
+      checkAndSetup().then((cleanup) => {
+        if (cleanup) cleanupFn = cleanup;
+      });
+
+      return () => {
+        if (cleanupFn) cleanupFn();
+      };
+    }, [router, refreshPostsQuietly])
+  );
+
   // Load more posts when scrolling
   const loadMorePosts = () => {
     if (hasMorePosts && !isLoadingPosts) {
@@ -489,7 +524,7 @@ export default function ProfileScreen() {
       if (response.ok) {
         const displayName = data.first_name && data.last_name 
           ? `${data.first_name} ${data.last_name}`.trim()
-          : data.first_name || data.last_name || 'User';
+          : data.first_name || data.last_name || '...';
         
         const profilePictureUrl = data.profile_picture 
           ? buildStorageUrl(data.profile_picture)
@@ -510,7 +545,7 @@ export default function ProfileScreen() {
           username: data.user_name || '',
           displayName: displayName,
           profilePicture: profilePictureUrl,
-          bio: data.bio || prevData.bio || 'Digital Creator 🎬\nFollow for daily content!\n📧: contact@example.com',
+          bio: data.bio || '',
           followers: formatNumber(data.followers || 0),
           following: formatNumber(data.following || 0),
           likes: formatNumber(data.likes || 0),
@@ -951,7 +986,7 @@ export default function ProfileScreen() {
 
           {/* Display Name */}
           <Text style={[styles.displayName, dynamicStyles.displayName]}>
-            {userData.displayName || 'User'}
+            {userData.displayName || '...'}
           </Text>
 
           {/* Stats Cards - Modern Card Design */}
@@ -961,16 +996,22 @@ export default function ProfileScreen() {
               <Text style={[styles.statCardNumber, dynamicStyles.statCardNumber]}>{userData.videos}</Text>
               <Text style={[styles.statCardLabel, dynamicStyles.statCardLabel]}>Videos</Text>
             </View>
-            <View style={[styles.statCard, dynamicStyles.statCard]}>
+            <Pressable 
+              style={[styles.statCard, dynamicStyles.statCard]}
+              onPress={() => router.push('/followers')}
+            >
               <Ionicons name="people" size={20} color="#20D5EC" />
               <Text style={[styles.statCardNumber, dynamicStyles.statCardNumber]}>{userData.followers}</Text>
               <Text style={[styles.statCardLabel, dynamicStyles.statCardLabel]}>Followers</Text>
-            </View>
-            <View style={[styles.statCard, dynamicStyles.statCard]}>
+            </Pressable>
+            <Pressable 
+              style={[styles.statCard, dynamicStyles.statCard]}
+              onPress={() => router.push('/following')}
+            >
               <Ionicons name="person-add" size={20} color="#20D5EC" />
               <Text style={[styles.statCardNumber, dynamicStyles.statCardNumber]}>{userData.following}</Text>
               <Text style={[styles.statCardLabel, dynamicStyles.statCardLabel]}>Following</Text>
-            </View>
+            </Pressable>
             <View style={[styles.statCard, dynamicStyles.statCard]}>
               <Ionicons name="heart" size={20} color="#20D5EC" />
               <Text style={[styles.statCardNumber, dynamicStyles.statCardNumber]}>{userData.likes}</Text>
@@ -979,9 +1020,11 @@ export default function ProfileScreen() {
           </View>
 
           {/* Bio Section */}
-          <View style={styles.bioSection}>
-            <Text style={[styles.bio, dynamicStyles.bio]}>{userData.bio}</Text>
-          </View>
+          {userData.bio && (
+            <View style={styles.bioSection}>
+              <Text style={[styles.bio, dynamicStyles.bio]}>{userData.bio}</Text>
+            </View>
+          )}
 
           {/* Edit Profile Button */}
           <Pressable 

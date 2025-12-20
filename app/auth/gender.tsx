@@ -57,7 +57,7 @@ export default function GenderScreen() {
     // Validate all required fields
     if (!username || !firstName || !lastName || !countryName || !phoneNumber || !dob) {
       Alert.alert('Error', 'Missing required information. Please start over.');
-      router.push('/auth/sign_up');
+      router.push('/auth/sign_up_page');
       return;
     }
 
@@ -68,7 +68,7 @@ export default function GenderScreen() {
       
       if (!accessToken) {
         Alert.alert('Error', 'Authentication token not found. Please sign in again.');
-        router.push('/auth/sign_up');
+        router.push('/auth/sign_up_page');
         setIsSubmitting(false);
         return;
       }

@@ -643,7 +643,7 @@ export default function UserProfileScreen() {
                   source={
                     userData.profilePicture 
                       ? { uri: userData.profilePicture }
-                      : require('../assets/images/User.png')
+                      : require('../assets/images/user.png')
                   }
                   style={styles.profileImage}
                   onError={(error) => {

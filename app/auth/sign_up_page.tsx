@@ -10,6 +10,7 @@ export default function SignUpPage() {
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [showEmailExistsModal, setShowEmailExistsModal] = useState(false);
+  const [userType, setUserType] = useState<'user' | 'sponsor'>('user');
 
   const signIn = () => {
     router.push('/auth/sign_in');
@@ -98,10 +99,36 @@ export default function SignUpPage() {
         >
           <View style={styles.content}>
             <View style={styles.formContainer}>
+              {/* User/Sponsor Switch */}
+              <View style={styles.switchContainer}>
+                <TouchableOpacity
+                  style={[styles.switchOption, userType === 'user' && styles.switchOptionActive]}
+                  onPress={() => setUserType('user')}
+                >
+                  <Text style={[styles.switchText, userType === 'user' && styles.switchTextActive]}>
+                    User
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.switchOption, userType === 'sponsor' && styles.switchOptionActive]}
+                  onPress={() => setUserType('sponsor')}
+                >
+                  <Text style={[styles.switchText, userType === 'sponsor' && styles.switchTextActive]}>
+                    Sponsor
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
               <Text style={styles.title}>Sign up for Africon</Text>
-              <Text style={styles.subtitle}>
-                Create a profile, follow other accounts, make your own videos, and more.
-              </Text>
+              {userType === 'user' ? (
+                <Text style={styles.subtitle}>
+                  Create a profile, follow other accounts, make your own videos, and more.
+                </Text>
+              ) : (
+                <Text style={styles.subtitle}>
+                  Sign up as a sponsor to promote your brand and reach a wider audience.
+                </Text>
+              )}
 
               <Text style={styles.label}>Email</Text>
               <TextInput
@@ -232,6 +259,35 @@ const styles = StyleSheet.create({
   formContainer: {
     flex: 1,
     paddingTop: 20,
+  },
+  switchContainer: {
+    flexDirection: 'row',
+    backgroundColor: '#f5f5f5',
+    borderRadius: 10,
+    padding: 4,
+    marginBottom: 20,
+    width: '100%',
+    maxWidth: 300,
+    alignSelf: 'center',
+  },
+  switchOption: {
+    flex: 1,
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  switchOptionActive: {
+    backgroundColor: '#20D5EC',
+  },
+  switchText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#666',
+  },
+  switchTextActive: {
+    color: '#fff',
   },
   title: {
     fontSize: 28,

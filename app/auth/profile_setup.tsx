@@ -39,7 +39,7 @@ export default function ProfileSetup() {
     // Validate all required fields
     if (!username || !firstName || !lastName || !gender || !country || !phone || !dob) {
       Alert.alert('Error', 'Missing required information. Please start over.');
-      router.push('/auth/sign_up');
+      router.push('/auth/sign_up_page');
       return;
     }
 
@@ -50,7 +50,7 @@ export default function ProfileSetup() {
       
       if (!accessToken) {
         Alert.alert('Error', 'Authentication token not found. Please sign in again.');
-        router.push('/auth/sign_up');
+        router.push('/auth/sign_up_page');
         setIsSubmitting(false);
         return;
       }

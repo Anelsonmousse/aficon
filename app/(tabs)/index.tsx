@@ -11,7 +11,6 @@ import { VideoView, useVideoPlayer } from 'expo-video';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Dimensions, FlatList, GestureResponderEvent, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableWithoutFeedback, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import SignUp from '../auth/sign_up';
 
 const { width, height } = Dimensions.get('window');
 
@@ -390,6 +389,7 @@ const UploadStatusIndicator = memo(({ uploadStatus }: { uploadStatus: any }) => 
 UploadStatusIndicator.displayName = 'UploadStatusIndicator';
 
 export default function HomeScreen() {
+  const router = useRouter();
   const [currentVideoIndex, setCurrentVideoIndex] = useState(0);
   const flatListRef = useRef<FlatList>(null);
   const insets = useSafeAreaInsets();
@@ -424,7 +424,6 @@ export default function HomeScreen() {
     speed: 'medium',
   });
 
-  const [showSignUpModal, setShowSignUpModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [commentToDelete, setCommentToDelete] = useState<number | null>(null);
   const deleteCommentHandlerRef = useRef<((commentId: number) => Promise<void>) | null>(null);
@@ -831,36 +830,6 @@ export default function HomeScreen() {
     }
   };
 
-  // Check if user is logged in before showing sign up modal
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | null = null;
-
-    const checkLoginStatus = async () => {
-      try {
-        const accessToken = await AsyncStorage.getItem('accessToken');
-        
-        // Only show sign up modal if user is not logged in
-        if (!accessToken) {
-          timer = setTimeout(() => {
-            setShowSignUpModal(true);
-          }, 1000);
-        }
-      } catch (error) {
-        // If there's an error, show the modal anyway
-        timer = setTimeout(() => {
-          setShowSignUpModal(true);
-        }, 1000);
-      }
-    };
-
-    checkLoginStatus();
-
-    return () => {
-      if (timer) {
-        clearTimeout(timer);
-      }
-    };
-  }, []);
   
   // Calculate nav bar height once at parent level for consistency
   // Include system navigation bar for both iOS and Android
@@ -3021,7 +2990,7 @@ useEffect(() => {
                     />
                   ) : (
                     <Image 
-                      source={require('../../assets/images/User.png')} 
+                      source={require('../../assets/images/user.png')} 
                       style={{ width: 48, height: 48, borderRadius: 18 }}
                     />
                   )}
@@ -3036,25 +3005,29 @@ useEffect(() => {
             </View>
 
             <View style={styles.actionButtons}>
-              <Pressable style={styles.actionButton} onPress={handleVote}>
+              <Pressable 
+                style={styles.actionButton} 
+                onPress={handleVote}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
                 <Text style={[styles.voteText, isVoted && styles.voteTextActive]}>VOTE</Text>
+                <Text style={styles.actionCount}>{votesCount}</Text>
               </Pressable>
 
-              <Pressable style={styles.actionButton} onPress={handleLike}>
-                <Ionicons 
-                  name={isLiked ? "heart" : "heart-outline"} 
-                  size={Platform.OS === 'android' ? 28 : 32} 
-                  color={isLiked ? "#ff0000" : "#fff"} 
-                />
-                <Text style={styles.actionCount}>{likesCount}</Text>
-              </Pressable>
-
-              <Pressable style={styles.actionButton} onPress={handleComment}>
+              <Pressable 
+                style={styles.actionButton} 
+                onPress={handleComment}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
                 <Ionicons name="chatbubble" size={Platform.OS === 'android' ? 24 : 28} color="#fff" />
                 <Text style={styles.actionCount}>{item.comments}</Text>
               </Pressable>
 
-              <Pressable style={styles.actionButton} onPress={handleBookmark}>
+              <Pressable 
+                style={styles.actionButton} 
+                onPress={handleBookmark}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
                 <FontAwesome 
                   name="bookmark" 
                   size={Platform.OS === 'android' ? 24 : 28} 
@@ -3063,7 +3036,10 @@ useEffect(() => {
                 <Text style={styles.actionCount}>{savesCount}</Text>
               </Pressable>
 
-              <Pressable style={styles.actionButton}>
+              <Pressable 
+                style={styles.actionButton}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
                 <Feather name="share" size={Platform.OS === 'android' ? 24 : 28} color="#fff" />
                 <Text style={styles.actionCount}>Share</Text>
               </Pressable>
@@ -3201,7 +3177,7 @@ useEffect(() => {
                         source={
                           comment.user_info.profile_picture 
                             ? { uri: buildStorageUrl(comment.user_info.profile_picture) }
-                            : require('../../assets/images/User.png')
+                            : require('../../assets/images/user.png')
                         }
                         style={styles.commentAvatar}
                       />
@@ -3257,7 +3233,7 @@ useEffect(() => {
                               source={
                                 reply.user_info.profile_picture 
                                   ? { uri: buildStorageUrl(reply.user_info.profile_picture) }
-                                  : require('../../assets/images/User.png')
+                                  : require('../../assets/images/user.png')
                               }
                               style={styles.replyAvatar}
                             />
@@ -3325,7 +3301,7 @@ useEffect(() => {
                     source={
                       currentUserProfilePicture 
                         ? { uri: currentUserProfilePicture }
-                        : require('../../assets/images/User.png')
+                        : require('../../assets/images/user.png')
                     } 
                     style={styles.inputAvatar}
                   />
@@ -3388,19 +3364,18 @@ useEffect(() => {
         <UploadStatusIndicator uploadStatus={memoizedUploadStatus} />
         
         <View style={[styles.topNav, { top: topNavTop }]}>
-          <Pressable style={styles.navIconButton}>
+          <Pressable 
+            style={styles.navIconButton}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            onPress={() => router.push('/notifications')}
+          >
             <Ionicons name="notifications-outline" size={24} color="#fff" />
           </Pressable>
-          <View style={styles.navCenterButtons}>
-            <Pressable style={styles.followingButton}>
-              <Text style={[styles.navText, styles.activeNav]}>Following</Text>
-              <View style={styles.activeIndicator} />
-            </Pressable>
-            <Pressable style={styles.forYouButton}>
-              <Text style={styles.navText}>For You</Text>
-            </Pressable>
-          </View>
-          <Pressable style={styles.navIconButton}>
+          <View style={{ flex: 1 }} />
+          <Pressable 
+            style={styles.navIconButton}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
             <Ionicons name="search-outline" size={24} color="#fff" />
           </Pressable>
         </View>
@@ -3461,13 +3436,6 @@ useEffect(() => {
             })}
           />
         )}
-          <SignUp 
-          visible={showSignUpModal} 
-          onClose={() => setShowSignUpModal(false)}
-          onSignInPress={() => {
-            setShowSignUpModal(false);
-          }}
-        />
         
         {/* Delete Comment Confirmation Modal */}
         <Modal
@@ -3687,7 +3655,7 @@ const styles = StyleSheet.create({
   },
   rightSidebar: {
     position: 'absolute',
-    right: 12,
+    right: 0,
     alignItems: 'center',
     zIndex: 10,
   },
@@ -3722,7 +3690,12 @@ const styles = StyleSheet.create({
   },
   actionButton: {
     alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    minWidth: 48,
+    minHeight: 48,
+    justifyContent: 'center',
   },
   actionCount: {
     color: '#fff',

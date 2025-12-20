@@ -56,7 +56,7 @@ export default function Password() {
 
         if (!email || !otp) {
             Alert.alert('Error', 'Missing required information. Please start over.');
-            router.push('/auth/sign_up');
+            router.push('/auth/sign_up_page');
             return;
         }
 

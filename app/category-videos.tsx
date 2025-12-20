@@ -643,7 +643,7 @@ export default function CategoryVideosScreen() {
                         />
                       ) : (
                         <Image 
-                          source={require('../assets/images/User.png')} 
+                          source={require('../assets/images/user.png')} 
                           style={{ width: 48, height: 48, borderRadius: 18 }}
                         />
                       )}
@@ -745,7 +745,7 @@ export default function CategoryVideosScreen() {
                         source={
                           comment.user_info?.profile_picture 
                             ? { uri: buildStorageUrl(comment.user_info.profile_picture) }
-                            : require('../assets/images/User.png')
+                            : require('../assets/images/user.png')
                         }
                         style={styles.commentAvatar}
                       />
