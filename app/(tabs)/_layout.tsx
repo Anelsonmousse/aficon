@@ -1,5 +1,4 @@
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Tabs, usePathname, useRouter, useSegments } from 'expo-router';
 import { useEffect, useRef } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native';
@@ -120,19 +119,17 @@ export default function TabLayout() {
         name="create"
         options={{
           title: '',
-          tabBarIcon: () => (
-            <View style={styles.plusButtonContainer}>
-              <View style={styles.glowContainer}>
-                <LinearGradient
-                  colors={['#20D5EC', '#20D5EC']}
-                  style={styles.glowGradient}
-                />
+          tabBarIcon: () => {
+            // Use simple View with backgroundColor as fallback for LinearGradient
+            return (
+              <View style={styles.plusButtonContainer}>
+                <View style={[styles.glowContainer, { backgroundColor: '#20D5EC', opacity: 0.6 }]} />
+                <View style={styles.plusButton}>
+                  <Ionicons name="add" size={Platform.OS === 'ios' ? 24 : 20} color="#fff" />
+                </View>
               </View>
-              <View style={styles.plusButton}>
-                <Ionicons name="add" size={Platform.OS === 'ios' ? 24 : 20} color="#fff" />
-              </View>
-            </View>
-          ),
+            );
+          },
           tabBarButton: CreateTabButton,
           tabBarStyle: { display: 'none' },
         }}

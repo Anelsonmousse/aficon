@@ -3,15 +3,20 @@ import { FontAwesome, MaterialIcons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, TouchableOpacity, useColorScheme, View } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export default function SignIn() {
   const router = useRouter();
+  const colorScheme = useColorScheme();
+  const isDark = colorScheme === 'dark';
+  const insets = useSafeAreaInsets();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  
+  const dynamicStyles = getDynamicStyles(isDark);
 
   const handleLogin = async () => {
     if (!email.trim() || !password.trim()) {
@@ -100,14 +105,14 @@ export default function SignIn() {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.header}>
+    <SafeAreaView style={[styles.container, dynamicStyles.container]} edges={['top']}>
+      <View style={[styles.header, dynamicStyles.header]}>
         <TouchableOpacity onPress={() => router.replace('/(tabs)')} style={styles.backButton}>
-          <MaterialIcons name="close" size={24} color="black" />
+          <MaterialIcons name="close" size={24} color={isDark ? '#fff' : '#000'} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Log in</Text>
+        <Text style={[styles.headerTitle, dynamicStyles.headerTitle]}>Log in</Text>
         <TouchableOpacity>
-          <MaterialIcons name="help-outline" size={24} color="black" />
+          <MaterialIcons name="help-outline" size={24} color={isDark ? '#fff' : '#000'} />
         </TouchableOpacity>
       </View>
 
@@ -118,11 +123,11 @@ export default function SignIn() {
       >
         <View style={styles.content}>
           <View style={styles.formContainer}>
-            <Text style={styles.label}>Email</Text>
+            <Text style={[styles.label, dynamicStyles.label]}>Email</Text>
             <TextInput
-              style={styles.input}
+              style={[styles.input, dynamicStyles.input]}
               placeholder="Email"
-              placeholderTextColor="#999"
+              placeholderTextColor={isDark ? '#999' : '#999'}
               keyboardType="email-address"
               autoCapitalize="none"
               autoCorrect={false}
@@ -131,12 +136,12 @@ export default function SignIn() {
               editable={!isLoading}
             />
 
-            <Text style={styles.label}>Password</Text>
-            <View style={styles.passwordContainer}>
+            <Text style={[styles.label, dynamicStyles.label]}>Password</Text>
+            <View style={[styles.passwordContainer, dynamicStyles.passwordContainer]}>
               <TextInput
-                style={styles.passwordInput}
+                style={[styles.passwordInput, dynamicStyles.passwordInput]}
                 placeholder="Password"
-                placeholderTextColor="#999"
+                placeholderTextColor={isDark ? '#999' : '#999'}
                 secureTextEntry={!showPassword}
                 value={password}
                 onChangeText={setPassword}
@@ -148,7 +153,7 @@ export default function SignIn() {
                 <MaterialIcons
                   name={showPassword ? 'visibility' : 'visibility-off'}
                   size={20}
-                  color="#666"
+                  color={isDark ? '#999' : '#666'}
                 />
               </TouchableOpacity>
             </View>
@@ -176,21 +181,21 @@ export default function SignIn() {
             </TouchableOpacity>
 
             <View style={styles.dividerContainer}>
-              <View style={styles.line} />
-              <Text style={styles.orText}>OR</Text>
-              <View style={styles.line} />
+              <View style={[styles.line, dynamicStyles.line]} />
+              <Text style={[styles.orText, dynamicStyles.orText]}>OR</Text>
+              <View style={[styles.line, dynamicStyles.line]} />
             </View>
 
-            <TouchableOpacity style={styles.googleButton} disabled={isLoading}>
+            <TouchableOpacity style={[styles.googleButton, dynamicStyles.googleButton]} disabled={isLoading}>
               <FontAwesome name="google" size={20} color="#DB4437" />
-              <Text style={styles.googleButtonText}>Continue with Google</Text>
+              <Text style={[styles.googleButtonText, dynamicStyles.googleButtonText]}>Continue with Google</Text>
             </TouchableOpacity>
           </View>
         </View>
       </KeyboardAvoidingView>
 
-      <View style={styles.footer}>
-        <Text style={styles.footerText}>Don't have an account? </Text>
+      <View style={[styles.footer, dynamicStyles.footer, { paddingBottom: Math.max(insets.bottom, 20) }]}>
+        <Text style={[styles.footerText, dynamicStyles.footerText]}>Don't have an account? </Text>
         <TouchableOpacity onPress={() => router.push('/auth/sign_up_page')}>
           <Text style={styles.signUpText}>Sign up</Text>
         </TouchableOpacity>
@@ -198,6 +203,53 @@ export default function SignIn() {
     </SafeAreaView>
   );
 }
+
+const getDynamicStyles = (isDark: boolean) => StyleSheet.create({
+  container: {
+    backgroundColor: isDark ? '#000' : '#fff',
+  },
+  header: {
+    borderBottomColor: isDark ? '#333' : '#f0f0f0',
+  },
+  headerTitle: {
+    color: isDark ? '#fff' : '#000',
+  },
+  label: {
+    color: isDark ? '#fff' : '#000',
+  },
+  input: {
+    borderColor: isDark ? '#333' : '#ddd',
+    backgroundColor: isDark ? '#1a1a1a' : '#f9f9f9',
+    color: isDark ? '#fff' : '#000',
+  },
+  passwordContainer: {
+    borderColor: isDark ? '#333' : '#ddd',
+    backgroundColor: isDark ? '#1a1a1a' : '#f9f9f9',
+  },
+  passwordInput: {
+    color: isDark ? '#fff' : '#000',
+  },
+  line: {
+    backgroundColor: isDark ? '#333' : '#e0e0e0',
+  },
+  orText: {
+    color: isDark ? '#999' : '#999',
+  },
+  googleButton: {
+    borderColor: isDark ? '#333' : '#ddd',
+    backgroundColor: isDark ? '#1a1a1a' : '#fff',
+  },
+  googleButtonText: {
+    color: isDark ? '#fff' : '#000',
+  },
+  footer: {
+    borderTopColor: isDark ? '#333' : '#f0f0f0',
+    backgroundColor: isDark ? '#000' : '#fff',
+  },
+  footerText: {
+    color: isDark ? '#999' : '#666',
+  },
+});
 
 const styles = StyleSheet.create({
   container: {

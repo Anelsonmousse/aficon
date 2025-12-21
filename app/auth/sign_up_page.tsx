@@ -2,15 +2,20 @@ import { buildApiUrl } from '@/constants/api';
 import { FontAwesome, MaterialIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, useColorScheme, View } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export default function SignUpPage() {
   const router = useRouter();
+  const colorScheme = useColorScheme();
+  const isDark = colorScheme === 'dark';
+  const insets = useSafeAreaInsets();
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [showEmailExistsModal, setShowEmailExistsModal] = useState(false);
   const [userType, setUserType] = useState<'user' | 'sponsor'>('user');
+  
+  const dynamicStyles = getDynamicStyles(isDark);
 
   const signIn = () => {
     router.push('/auth/sign_in');
@@ -76,14 +81,14 @@ export default function SignUpPage() {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.header}>
+    <SafeAreaView style={[styles.container, dynamicStyles.container]} edges={['top']}>
+      <View style={[styles.header, dynamicStyles.header]}>
         <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <MaterialIcons name="arrow-back" size={24} color="black" />
+          <MaterialIcons name="arrow-back" size={24} color={isDark ? '#fff' : '#000'} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Sign up</Text>
+        <Text style={[styles.headerTitle, dynamicStyles.headerTitle]}>Sign up</Text>
         <TouchableOpacity>
-          <MaterialIcons name="help-outline" size={24} color="black" />
+          <MaterialIcons name="help-outline" size={24} color={isDark ? '#fff' : '#000'} />
         </TouchableOpacity>
       </View>
 
@@ -100,12 +105,12 @@ export default function SignUpPage() {
           <View style={styles.content}>
             <View style={styles.formContainer}>
               {/* User/Sponsor Switch */}
-              <View style={styles.switchContainer}>
+              <View style={[styles.switchContainer, dynamicStyles.switchContainer]}>
                 <TouchableOpacity
                   style={[styles.switchOption, userType === 'user' && styles.switchOptionActive]}
                   onPress={() => setUserType('user')}
                 >
-                  <Text style={[styles.switchText, userType === 'user' && styles.switchTextActive]}>
+                  <Text style={[styles.switchText, dynamicStyles.switchText, userType === 'user' && styles.switchTextActive]}>
                     User
                   </Text>
                 </TouchableOpacity>
@@ -113,33 +118,33 @@ export default function SignUpPage() {
                   style={[styles.switchOption, userType === 'sponsor' && styles.switchOptionActive]}
                   onPress={() => setUserType('sponsor')}
                 >
-                  <Text style={[styles.switchText, userType === 'sponsor' && styles.switchTextActive]}>
+                  <Text style={[styles.switchText, dynamicStyles.switchText, userType === 'sponsor' && styles.switchTextActive]}>
                     Sponsor
                   </Text>
                 </TouchableOpacity>
               </View>
 
-              <Text style={styles.title}>Sign up for Africon</Text>
+              <Text style={[styles.title, dynamicStyles.title]}>Sign up for Africon</Text>
               {userType === 'user' ? (
-                <Text style={styles.subtitle}>
+                <Text style={[styles.subtitle, dynamicStyles.subtitle]}>
                   Create a profile, follow other accounts, make your own videos, and more.
                 </Text>
               ) : (
-                <Text style={styles.subtitle}>
+                <Text style={[styles.subtitle, dynamicStyles.subtitle]}>
                   Sign up as a sponsor to promote your brand and reach a wider audience.
                 </Text>
               )}
 
-              <Text style={styles.label}>Email</Text>
+              <Text style={[styles.label, dynamicStyles.label]}>Email</Text>
               <TextInput
-                style={styles.emailInput}
+                style={[styles.emailInput, dynamicStyles.emailInput]}
                 placeholder="Email"
                 keyboardType="email-address"
                 autoCapitalize="none"
                 autoCorrect={false}
                 value={email}
                 onChangeText={setEmail}
-                placeholderTextColor="#999"
+                placeholderTextColor={isDark ? '#999' : '#999'}
                 editable={!loading}
               />
 
@@ -158,29 +163,29 @@ export default function SignUpPage() {
                 )}
               </TouchableOpacity>
 
-              <View style={styles.dividerContainer}>
-                <View style={styles.line} />
-                <Text style={styles.orText}>OR</Text>
-                <View style={styles.line} />
-              </View>
+            <View style={styles.dividerContainer}>
+              <View style={[styles.line, dynamicStyles.line]} />
+              <Text style={[styles.orText, dynamicStyles.orText]}>OR</Text>
+              <View style={[styles.line, dynamicStyles.line]} />
+            </View>
 
-              <TouchableOpacity style={styles.googleButton} disabled={loading}>
-                <FontAwesome name="google" size={20} color="#DB4437" />
-                <Text style={styles.googleButtonText}>Continue with Google</Text>
-              </TouchableOpacity>
+            <TouchableOpacity style={[styles.googleButton, dynamicStyles.googleButton]} disabled={loading}>
+              <FontAwesome name="google" size={20} color="#DB4437" />
+              <Text style={[styles.googleButtonText, dynamicStyles.googleButtonText]}>Continue with Google</Text>
+            </TouchableOpacity>
 
-              <Text style={styles.termsText}>
-                By continuing, you agree to Africon's{' '}
-                <Text style={styles.linkText}>Terms of Service</Text> and confirm that you have read Africon's{' '}
-                <Text style={styles.linkText}>Privacy Policy</Text>
-              </Text>
+            <Text style={[styles.termsText, dynamicStyles.termsText]}>
+              By continuing, you agree to Africon's{' '}
+              <Text style={[styles.linkText, dynamicStyles.linkText]}>Terms of Service</Text> and confirm that you have read Africon's{' '}
+              <Text style={[styles.linkText, dynamicStyles.linkText]}>Privacy Policy</Text>
+            </Text>
             </View>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
 
-      <View style={styles.footer}>
-        <Text style={styles.footerText}>Already have an account? </Text>
+      <View style={[styles.footer, dynamicStyles.footer, { paddingBottom: Math.max(insets.bottom, 20) }]}>
+        <Text style={[styles.footerText, dynamicStyles.footerText]}>Already have an account? </Text>
         <TouchableOpacity onPress={signIn}>
           <Text style={styles.signInText}>Sign in</Text>
         </TouchableOpacity>
@@ -189,22 +194,22 @@ export default function SignUpPage() {
       {/* Email Already Exists Modal */}
       {showEmailExistsModal && (
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.emailExistsIconContainer}>
+          <View style={[styles.modalContent, dynamicStyles.modalContent]}>
+            <View style={[styles.emailExistsIconContainer, dynamicStyles.emailExistsIconContainer]}>
               <MaterialIcons name="email" size={48} color="#ff3b30" />
             </View>
             
-            <Text style={styles.emailExistsTitle}>Email Already Exists</Text>
-            <Text style={styles.emailExistsMessage}>
+            <Text style={[styles.emailExistsTitle, dynamicStyles.emailExistsTitle]}>Email Already Exists</Text>
+            <Text style={[styles.emailExistsMessage, dynamicStyles.emailExistsMessage]}>
               This email is already registered. Would you like to sign in instead?
             </Text>
 
             <View style={styles.emailExistsButtons}>
               <TouchableOpacity
-                style={styles.emailExistsCancelButton}
+                style={[styles.emailExistsCancelButton, dynamicStyles.emailExistsCancelButton]}
                 onPress={() => setShowEmailExistsModal(false)}
               >
-                <Text style={styles.emailExistsCancelText}>Cancel</Text>
+                <Text style={[styles.emailExistsCancelText, dynamicStyles.emailExistsCancelText]}>Cancel</Text>
               </TouchableOpacity>
               
               <TouchableOpacity
@@ -480,6 +485,83 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     color: '#fff',
+  },
+});
+
+const getDynamicStyles = (isDark: boolean) => StyleSheet.create({
+  container: {
+    backgroundColor: isDark ? '#000' : '#fff',
+  },
+  header: {
+    borderBottomColor: isDark ? '#333' : '#f0f0f0',
+  },
+  headerTitle: {
+    color: isDark ? '#fff' : '#000',
+  },
+  switchContainer: {
+    backgroundColor: isDark ? '#1a1a1a' : '#f5f5f5',
+  },
+  switchText: {
+    color: isDark ? '#999' : '#666',
+  },
+  title: {
+    color: isDark ? '#fff' : '#000',
+  },
+  subtitle: {
+    color: isDark ? '#999' : '#666',
+  },
+  label: {
+    color: isDark ? '#fff' : '#000',
+  },
+  emailInput: {
+    borderColor: isDark ? '#333' : '#ddd',
+    backgroundColor: isDark ? '#1a1a1a' : '#f9f9f9',
+    color: isDark ? '#fff' : '#000',
+  },
+  line: {
+    backgroundColor: isDark ? '#333' : '#e0e0e0',
+  },
+  orText: {
+    color: isDark ? '#999' : '#999',
+  },
+  googleButton: {
+    borderColor: isDark ? '#333' : '#ddd',
+    backgroundColor: isDark ? '#1a1a1a' : '#fff',
+  },
+  googleButtonText: {
+    color: isDark ? '#fff' : '#000',
+  },
+  termsText: {
+    color: isDark ? '#999' : '#666',
+  },
+  linkText: {
+    color: isDark ? '#fff' : '#000',
+  },
+  footer: {
+    borderTopColor: isDark ? '#333' : '#f0f0f0',
+    backgroundColor: isDark ? '#000' : '#fff',
+  },
+  footerText: {
+    color: isDark ? '#999' : '#666',
+  },
+  modalContent: {
+    backgroundColor: isDark ? '#1a1a1a' : '#fff',
+  },
+  emailExistsIconContainer: {
+    backgroundColor: isDark ? '#2a1a1a' : '#fff5f5',
+  },
+  emailExistsTitle: {
+    color: isDark ? '#fff' : '#000',
+  },
+  emailExistsMessage: {
+    color: isDark ? '#999' : '#666',
+  },
+  emailExistsCancelButton: {
+    backgroundColor: isDark ? '#2a2a2a' : '#f8f9fa',
+    borderColor: isDark ? '#333' : '#e9ecef',
+  },
+  emailExistsCancelText: {
+    color: isDark ? '#fff' : '#666',
   },
 });
 
