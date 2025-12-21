@@ -1,7 +1,7 @@
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useNavigation } from 'expo-router';
+import { useNavigation, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Dimensions, FlatList, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -90,6 +90,7 @@ export default function LeaderboardScreen() {
   const isDark = colorScheme === 'dark';
 
   const navigation = useNavigation();
+  const router = useRouter();
 
   // Fetch current competition data
   useEffect(() => {
@@ -265,6 +266,13 @@ export default function LeaderboardScreen() {
     }
   };
 
+  const handleUserPress = (userId: number, username: string) => {
+    router.push({
+      pathname: '/user-profile',
+      params: { userId: userId.toString(), username: username }
+    });
+  };
+
   const renderRankBadge = (rank: number, badgeType: string | null) => {
     if (badgeType === 'top1') {
       return (
@@ -312,7 +320,10 @@ export default function LeaderboardScreen() {
     const badgeType = item.rank === 1 ? 'top1' : item.rank === 2 ? 'top2' : item.rank === 3 ? 'top3' : null;
     
     return (
-      <Pressable style={[styles.creatorCard, { borderBottomColor: isDark ? '#333' : '#f0f0f0' }]}>
+      <Pressable 
+        style={[styles.creatorCard, { borderBottomColor: isDark ? '#333' : '#f0f0f0' }]}
+        onPress={() => handleUserPress(item.user_id, item.user_info.user_name)}
+      >
         <View style={styles.creatorLeft}>
           {renderRankBadge(item.rank, badgeType)}
           <Image source={{ uri: profilePic }} style={styles.creatorImage} />
@@ -338,6 +349,10 @@ export default function LeaderboardScreen() {
             styles.followButton,
             styles.followingButton
           ]}
+          onPress={(e) => {
+            e.stopPropagation();
+            // Handle follow action here if needed
+          }}
         >
           <Text style={[
             styles.followButtonText,
@@ -572,7 +587,10 @@ export default function LeaderboardScreen() {
                   <View style={styles.podium}>
                     {/* Second Place */}
                     {rankings.top_ten.length >= 2 && (
-                      <View style={styles.podiumColumn}>
+                      <Pressable 
+                        style={styles.podiumColumn}
+                        onPress={() => handleUserPress(rankings.top_ten[1].user_id, rankings.top_ten[1].user_info.user_name)}
+                      >
                         <View style={[styles.podiumItem, styles.podiumSecond]}>
                           <View style={styles.podiumBadge}>
                             <Text style={styles.podiumRank}>2</Text>
@@ -592,12 +610,15 @@ export default function LeaderboardScreen() {
                         <Text style={[styles.podiumStats, dynamicStyles.podiumStats]}>
                           {formatNumber(rankings.top_ten[1].followers)}
                         </Text>
-                      </View>
+                      </Pressable>
                     )}
 
                     {/* First Place */}
                     {rankings.top_ten.length >= 1 && (
-                      <View style={styles.podiumColumn}>
+                      <Pressable 
+                        style={styles.podiumColumn}
+                        onPress={() => handleUserPress(rankings.top_ten[0].user_id, rankings.top_ten[0].user_info.user_name)}
+                      >
                         <View style={[styles.podiumItem, styles.podiumFirst]}>
                           <View style={styles.podiumBadge}>
                             <Ionicons name="trophy" size={Platform.OS === 'android' ? 20 : 24} color="#FFD700" />
@@ -617,12 +638,15 @@ export default function LeaderboardScreen() {
                         <Text style={[styles.podiumStats, dynamicStyles.podiumStats]}>
                           {formatNumber(rankings.top_ten[0].followers)}
                         </Text>
-                      </View>
+                      </Pressable>
                     )}
 
                     {/* Third Place */}
                     {rankings.top_ten.length >= 3 && (
-                      <View style={styles.podiumColumn}>
+                      <Pressable 
+                        style={styles.podiumColumn}
+                        onPress={() => handleUserPress(rankings.top_ten[2].user_id, rankings.top_ten[2].user_info.user_name)}
+                      >
                         <View style={[styles.podiumItem, styles.podiumThird]}>
                           <View style={styles.podiumBadge}>
                             <Text style={styles.podiumRank}>3</Text>
@@ -642,7 +666,7 @@ export default function LeaderboardScreen() {
                         <Text style={[styles.podiumStats, dynamicStyles.podiumStats]}>
                           {formatNumber(rankings.top_ten[2].followers)}
                         </Text>
-                      </View>
+                      </Pressable>
                     )}
                   </View>
                 </View>
