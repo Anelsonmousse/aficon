@@ -9,7 +9,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Dimensions, FlatList, GestureResponderEvent, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableWithoutFeedback, View } from 'react-native';
+import { ActivityIndicator, Alert, Dimensions, FlatList, GestureResponderEvent, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const { width, height } = Dimensions.get('window');
@@ -81,6 +81,7 @@ interface VideoItem {
   videoUrl: string; // Current playing URL (HLS manifest)
   hlsUrl?: string; // HLS manifest URL (.m3u8)
   mp4Url?: string; // HLS URL (for backward compatibility, now contains HLS URL)
+  sourceMediaUrl?: string; // Original MP4 source media URL for downloading
   dashUrl?: string; // Deprecated - no longer using DASH
   username: string;
   caption: string;
@@ -188,7 +189,19 @@ const countryFlags: { [key: string]: string } = {
 // Helper function to get flag emoji from country name
 const getCountryFlag = (countryName: string | null | undefined): string | undefined => {
   if (!countryName) return undefined;
-  return countryFlags[countryName] || undefined;
+  // Try exact match first
+  if (countryFlags[countryName]) {
+    return countryFlags[countryName];
+  }
+  // Try case-insensitive match
+  const normalizedName = countryName.trim();
+  const foundKey = Object.keys(countryFlags).find(
+    key => key.toLowerCase() === normalizedName.toLowerCase()
+  );
+  if (foundKey) {
+    return countryFlags[foundKey];
+  }
+  return undefined;
 };
 
 // Helper function to format numbers
@@ -390,6 +403,8 @@ export default function HomeScreen() {
                 const videoUrl = hlsUrl ? buildStorageUrl(hlsUrl) : (post.source_media ? buildStorageUrl(post.source_media) : null);
                 // Use original HLS for adaptive streaming
                 const finalVideoUrl = videoUrl || '';
+                // Store source_media URL for downloading
+                const sourceMediaUrl = post.source_media ? convertGsUrlToHttps(buildStorageUrl(post.source_media)) : undefined;
                 
                 return {
                   id: post.id.toString(),
@@ -397,6 +412,7 @@ export default function HomeScreen() {
                   videoUrl: finalVideoUrl, // HLS manifest
                   hlsUrl: videoUrl || undefined, // HLS URL
                   mp4Url: videoUrl || undefined, // HLS URL (backward compat)
+                  sourceMediaUrl: sourceMediaUrl, // Original MP4 for downloading
                   dashUrl: undefined, // No longer using DASH
                   username: `@${post.user_info.user_name}`,
                   user_name: post.user_info.user_name, // Store without @ for comparison
@@ -637,6 +653,8 @@ export default function HomeScreen() {
             const videoUrl = hlsUrl ? buildStorageUrl(hlsUrl) : (post.source_media ? buildStorageUrl(post.source_media) : null);
             // Use original HLS for adaptive streaming
             const finalVideoUrl = videoUrl || '';
+            // Store source_media URL for downloading
+            const sourceMediaUrl = post.source_media ? convertGsUrlToHttps(buildStorageUrl(post.source_media)) : undefined;
             
             return {
               id: post.id.toString(),
@@ -644,6 +662,7 @@ export default function HomeScreen() {
               videoUrl: finalVideoUrl, // HLS manifest
               hlsUrl: videoUrl || undefined, // HLS URL
               mp4Url: videoUrl || undefined, // HLS URL (backward compat)
+              sourceMediaUrl: sourceMediaUrl, // Original MP4 for downloading
               dashUrl: undefined, // No longer using DASH
               username: `@${post.user_info.user_name}`,
               user_name: post.user_info.user_name, // Store without @ for comparison
@@ -1147,6 +1166,8 @@ export default function HomeScreen() {
       setIsVoted(item.voted || false);
     }, [item.id]);
     const [showCommentModal, setShowCommentModal] = useState(false);
+    const [showShareModal, setShowShareModal] = useState(false);
+    const [isDownloading, setIsDownloading] = useState(false);
     const [commentText, setCommentText] = useState('');
     const [comments, setComments] = useState<Comment[]>([]);
     const [isLoadingComments, setIsLoadingComments] = useState(false);
@@ -1414,7 +1435,12 @@ useEffect(() => {
         const currentPlayer = playerRef.current;
         if (!currentPlayer) return;
         
-        if (isPlaying) {
+        // On Android, check player state directly for more reliable behavior
+        const currentlyPlaying = Platform.OS === 'android' 
+          ? currentPlayer.playing 
+          : isPlaying;
+        
+        if (currentlyPlaying) {
           currentPlayer.pause();
           currentPlayer.muted = true;
           setTimeout(() => {
@@ -1433,7 +1459,7 @@ useEffect(() => {
           hasInitiatedPlayRef.current = true;
         }
       } catch (error) {
-        // Toggle play/pause error
+        console.error('[HOME] Toggle play/pause error:', error);
       }
     };
 
@@ -1560,6 +1586,7 @@ useEffect(() => {
       try {
         const token = await AsyncStorage.getItem('accessToken');
         if (!token) {
+          router.replace('/auth/sign_in');
           return;
         }
 
@@ -1653,6 +1680,7 @@ useEffect(() => {
       try {
         const token = await AsyncStorage.getItem('accessToken');
         if (!token) {
+          router.replace('/auth/sign_in');
           return;
         }
 
@@ -1879,6 +1907,7 @@ useEffect(() => {
         const token = await AsyncStorage.getItem('accessToken');
         if (!token) {
           setIsPostingComment(false);
+          router.replace('/auth/sign_in');
           return;
         }
 
@@ -2044,14 +2073,24 @@ useEffect(() => {
       }
     };
 
-    const handleComment = () => {
-      setShowCommentModal(true);
-      setCommentsOffset(0);
-      setHasMoreComments(true);
-      setReplyingToCommentId(null);
-      setCommentText('');
-      fetchCurrentUser();
-      fetchComments(0, false);
+    const handleComment = async () => {
+      try {
+        const token = await AsyncStorage.getItem('accessToken');
+        if (!token) {
+          router.replace('/auth/sign_in');
+          return;
+        }
+        setShowCommentModal(true);
+        setCommentsOffset(0);
+        setHasMoreComments(true);
+        setReplyingToCommentId(null);
+        setCommentText('');
+        fetchCurrentUser();
+        fetchComments(0, false);
+      } catch (error) {
+        console.error('[HOME] Error checking token for comments:', error);
+        router.replace('/auth/sign_in');
+      }
     };
 
     const handleTouchEnd = (e: GestureResponderEvent) => {
@@ -2064,8 +2103,17 @@ useEffect(() => {
         const absDiffX = Math.abs(diffX);
         const absDiffY = Math.abs(diffY);
         
-        if (absDiffX > absDiffY * 2 && diffX < -80) {
+        // Check if it's a swipe (large horizontal movement)
+        if (absDiffX > absDiffY * 2 && absDiffX > 80 && diffX < -80) {
+          // It's a swipe - navigate to profile
           handleProfilePress();
+        } else if (absDiffX < 10 && absDiffY < 10) {
+          // It's a tap - toggle play/pause
+          // On Android, onPress might not fire reliably with touch handlers,
+          // so we manually trigger it for taps
+          if (Platform.OS === 'android' && !isImagePost) {
+            togglePlayPause();
+          }
         }
         
         touchStartX.current = null;
@@ -2078,15 +2126,16 @@ useEffect(() => {
     return (
       <View 
         style={[styles.videoContainer, { height: containerHeight }]}
-        onTouchStart={handleTouchStart}
-        onTouchEnd={handleTouchEnd}
       >
-        <TouchableWithoutFeedback
+        <Pressable
           onPress={togglePlayPause}
           onLongPress={handleLongPress}
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
           delayLongPress={800}
+          style={StyleSheet.absoluteFill}
+          android_ripple={null}
         >
-          <View style={StyleSheet.absoluteFill}>
         <View style={styles.videoWrapper} pointerEvents="box-none">
           {item.mediaType === 'image' && item.images && item.images.length > 0 ? (
             // Image carousel
@@ -2163,7 +2212,7 @@ useEffect(() => {
           ) : (
             // Video player
             <>
-              {videoSource.current && player ? (
+              {videoSource.current && player && typeof player.play === 'function' ? (
                 <VideoView
                   key={`${item.id}-${videoSourceState ? 'cached' : 'live'}-${videoSourceState || hlsUrl || ''}`}
                   player={player}
@@ -2172,6 +2221,7 @@ useEffect(() => {
                   nativeControls={false}
                   allowsFullscreen={false}
                   allowsPictureInPicture={false}
+                  pointerEvents="none"
                 />
               ) : (
                 <View style={styles.video} />
@@ -2187,7 +2237,7 @@ useEffect(() => {
         </View>
 
         <View style={styles.overlay} pointerEvents="box-none">
-          <View style={[styles.rightSidebar, { bottom: navBarHeight }]} pointerEvents="auto">
+          <View style={[styles.rightSidebar, { bottom: navBarHeight - 40 }]} pointerEvents="auto">
             <View style={styles.profileContainer}>
               <Pressable onPress={handleProfilePress}>
                 <View style={styles.profileImage}>
@@ -2246,6 +2296,7 @@ useEffect(() => {
 
               <Pressable 
                 style={styles.actionButton}
+                onPress={() => setShowShareModal(true)}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               >
                 <Feather name="share" size={Platform.OS === 'android' ? 24 : 28} color="#fff" />
@@ -2258,7 +2309,7 @@ useEffect(() => {
             </View>
           </View>
 
-          <View style={[styles.bottomContent, { bottom: navBarHeight }]} pointerEvents="box-none">
+          <View style={[styles.bottomContent, { bottom: navBarHeight - 40 }]} pointerEvents="box-none">
             {/* Image indicator - positioned above username */}
             {item.mediaType === 'image' && item.images && item.images.length > 1 && (
               <View style={styles.imageIndicatorContainer}>
@@ -2277,7 +2328,13 @@ useEffect(() => {
               {/* Country flag above username */}
               {item.countryFlag && (
                 <View style={styles.flagContainer}>
-                  <Text style={styles.flagEmoji}>{item.countryFlag}</Text>
+                  <Text 
+                    style={styles.flagEmoji}
+                    allowFontScaling={false}
+                    adjustsFontSizeToFit={false}
+                  >
+                    {item.countryFlag}
+                  </Text>
                 </View>
               )}
               <Pressable onPress={handleProfilePress}>
@@ -2318,8 +2375,7 @@ useEffect(() => {
             </View>
           </View>
         </View>
-        </View>
-      </TouchableWithoutFeedback>
+      </Pressable>
 
       {/* Comment Modal */}
       <Modal
@@ -2543,6 +2599,269 @@ useEffect(() => {
         </KeyboardAvoidingView>
       </Modal>
 
+      {/* Share Modal */}
+      <Modal
+        visible={showShareModal}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setShowShareModal(false)}
+      >
+        <Pressable 
+          style={styles.shareModalOverlay}
+          onPress={() => setShowShareModal(false)}
+        >
+          <Pressable 
+            style={styles.shareModalContent}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <View style={styles.shareModalHeader}>
+              <Text style={styles.shareModalTitle}>Share</Text>
+              <Pressable onPress={() => setShowShareModal(false)}>
+                <Ionicons name="close" size={18} color="#fff" />
+              </Pressable>
+            </View>
+
+            <View style={styles.shareOptionsContainer}>
+              <Pressable 
+                style={styles.shareOption}
+                onPress={async () => {
+                  try {
+                    const shareUrl = item.videoUrl || item.hlsUrl || '';
+                    const shareMessage = `Check out this video on Africon!\n${shareUrl}`;
+                    
+                    const result = await Share.share({
+                      message: shareMessage,
+                      url: shareUrl,
+                      title: item.caption || 'Video from Africon',
+                    });
+                    
+                    if (result.action === Share.sharedAction) {
+                      setShowShareModal(false);
+                    }
+                  } catch (error) {
+                    console.error('Error sharing:', error);
+                    Alert.alert('Error', 'Failed to share video. Please try again.');
+                  }
+                }}
+              >
+                <View style={styles.shareOptionIcon}>
+                  <Ionicons name="share-social" size={20} color="#20D5EC" />
+                </View>
+                <Text style={styles.shareOptionText}>Share</Text>
+              </Pressable>
+
+              <Pressable 
+                style={styles.shareOption}
+                onPress={async () => {
+                  try {
+                    const shareUrl = item.videoUrl || item.hlsUrl || '';
+                    const result = await Share.share({
+                      message: shareUrl,
+                    });
+                    if (result.action === Share.sharedAction || result.action === Share.dismissedAction) {
+                      setShowShareModal(false);
+                    }
+                  } catch (error: any) {
+                    if (error.message !== 'User did not share') {
+                      console.error('Error sharing URL:', error);
+                      Alert.alert('Error', 'Failed to share link. Please try again.');
+                    }
+                  }
+                }}
+              >
+                <View style={styles.shareOptionIcon}>
+                  <Ionicons name="link" size={20} color="#20D5EC" />
+                </View>
+                <Text style={styles.shareOptionText}>Copy</Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.shareModalDivider} />
+
+            <Pressable 
+              style={styles.shareActionButton}
+              onPress={async () => {
+                try {
+                  setIsDownloading(true);
+                  
+                  // First, try to get source_media URL (original MP4)
+                  let downloadUrl = item.sourceMediaUrl;
+                  
+                  // If source_media not available, try to fetch post details
+                  if (!downloadUrl) {
+                    try {
+                      const token = await AsyncStorage.getItem('accessToken');
+                      if (token) {
+                        const response = await fetchWithAuth(
+                          buildApiUrl(`api/activites/posts/${item.id}/`),
+                          {
+                            method: 'GET',
+                            headers: {
+                              'accept': 'application/json',
+                            },
+                          }
+                        );
+                        
+                        if (response.ok) {
+                          const postData = await response.json();
+                          if (postData.source_media) {
+                            downloadUrl = convertGsUrlToHttps(buildStorageUrl(postData.source_media));
+                          }
+                        }
+                      }
+                    } catch (fetchError) {
+                      console.log('Could not fetch post details:', fetchError);
+                    }
+                  }
+                  
+                  // If still no source_media and it's HLS, try to convert HLS to MP4
+                  if (!downloadUrl && (item.videoUrl?.includes('.m3u8') || item.hlsUrl?.includes('.m3u8'))) {
+                    try {
+                      // Try to use FFmpeg to convert HLS to MP4
+                      let RNFFmpeg: any = null;
+                      try {
+                        RNFFmpeg = require('react-native-ffmpeg');
+                      } catch (e) {
+                        throw new Error('FFmpeg not available. Cannot convert HLS to MP4.');
+                      }
+                      
+                      if (!RNFFmpeg || typeof RNFFmpeg.executeAsync !== 'function') {
+                        throw new Error('FFmpeg not properly configured.');
+                      }
+                      
+                      const hlsUrl = item.videoUrl || item.hlsUrl || '';
+                      const outputPath = `${FileSystem.documentDirectory}video_${item.id}_${Date.now()}.mp4`;
+                      
+                      // FFmpeg command to convert HLS to MP4
+                      // -i: input HLS URL, -c copy: copy codecs (fast), -bsf:a aac_adtstoasc: fix audio
+                      const command = `-i "${convertGsUrlToHttps(hlsUrl)}" -c copy -bsf:a aac_adtstoasc "${outputPath}"`;
+                      
+                      console.log('Converting HLS to MP4 with command:', command);
+                      
+                      const returnCode = await RNFFmpeg.executeAsync(command);
+                      
+                      if (returnCode === 0) {
+                        Alert.alert(
+                          'Success', 
+                          'Video downloaded and converted successfully!',
+                          [
+                            { text: 'OK', onPress: () => setShowShareModal(false) }
+                          ]
+                        );
+                        setIsDownloading(false);
+                        return;
+                      } else {
+                        throw new Error(`FFmpeg returned code ${returnCode}`);
+                      }
+                    } catch (ffmpegError: any) {
+                      console.error('FFmpeg conversion error:', ffmpegError);
+                      Alert.alert(
+                        'Download Not Available',
+                        'HLS videos require conversion which is not available. Please use the source video if available.',
+                        [{ text: 'OK' }]
+                      );
+                      setIsDownloading(false);
+                      return;
+                    }
+                  }
+                  
+                  // If no download URL available at all
+                  if (!downloadUrl) {
+                    Alert.alert('Error', 'Video source not available for download');
+                    setIsDownloading(false);
+                    return;
+                  }
+                  
+                  // Download the MP4 file
+                  const fileName = `video_${item.id}_${Date.now()}.mp4`;
+                  const fileUri = `${FileSystem.documentDirectory}${fileName}`;
+
+                  const downloadResult = await FileSystem.downloadAsync(downloadUrl, fileUri);
+                  
+                  if (downloadResult.uri) {
+                    Alert.alert(
+                      'Success', 
+                      'Video downloaded successfully! The video has been saved to your device.',
+                      [
+                        { text: 'OK', onPress: () => setShowShareModal(false) }
+                      ]
+                    );
+                  }
+                } catch (error: any) {
+                  console.error('Error downloading video:', error);
+                  Alert.alert('Error', 'Failed to download video. Please try again.');
+                } finally {
+                  setIsDownloading(false);
+                }
+              }}
+              disabled={isDownloading}
+            >
+              {isDownloading ? (
+                <ActivityIndicator size="small" color="#fff" />
+              ) : (
+                <Ionicons name="download" size={16} color="#fff" />
+              )}
+              <Text style={styles.shareActionButtonText}>
+                {isDownloading ? 'Downloading...' : 'Download'}
+              </Text>
+            </Pressable>
+
+            <Pressable 
+              style={[styles.shareActionButton, styles.reportButton]}
+              onPress={async () => {
+                Alert.alert(
+                  'Report Video',
+                  'Are you sure you want to report this video?',
+                  [
+                    { text: 'Cancel', style: 'cancel' },
+                    {
+                      text: 'Report',
+                      style: 'destructive',
+                      onPress: async () => {
+                        try {
+                          const token = await AsyncStorage.getItem('accessToken');
+                          if (!token) {
+                            Alert.alert('Error', 'Please log in to report videos');
+                            return;
+                          }
+
+                          const response = await fetchWithAuth(
+                            buildApiUrl(`api/activites/posts/${item.id}/report/`),
+                            {
+                              method: 'POST',
+                              headers: {
+                                'accept': 'application/json',
+                                'Content-Type': 'application/json',
+                              },
+                              body: JSON.stringify({
+                                reason: 'Inappropriate content',
+                              }),
+                            }
+                          );
+
+                          if (response.ok) {
+                            Alert.alert('Success', 'Video reported successfully');
+                            setShowShareModal(false);
+                          } else {
+                            Alert.alert('Error', 'Failed to report video. Please try again.');
+                          }
+                        } catch (error) {
+                          console.error('Error reporting video:', error);
+                          Alert.alert('Error', 'Failed to report video. Please try again.');
+                        }
+                      },
+                    },
+                  ]
+                );
+              }}
+            >
+              <Ionicons name="flag-outline" size={16} color="#fff" />
+              <Text style={styles.shareActionButtonText}>Report</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
       </View>
     );
   };
@@ -2575,7 +2894,19 @@ useEffect(() => {
           <Pressable 
             style={styles.navIconButton}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            onPress={() => router.push('/notifications')}
+            onPress={async () => {
+              try {
+                const token = await AsyncStorage.getItem('accessToken');
+                if (!token) {
+                  router.replace('/auth/sign_in');
+                  return;
+                }
+                router.push('/notifications');
+              } catch (error) {
+                console.error('[HOME] Error checking token for notifications:', error);
+                router.replace('/auth/sign_in');
+              }
+            }}
           >
             <Ionicons name="notifications-outline" size={24} color="#fff" />
           </Pressable>
@@ -2953,16 +3284,19 @@ const styles = StyleSheet.create({
     marginBottom: 0,
   },
   flagContainer: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: Platform.OS === 'android' ? 32 : 28,
+    height: Platform.OS === 'android' ? 32 : 28,
+    borderRadius: Platform.OS === 'android' ? 16 : 14,
     backgroundColor: 'rgba(255, 255, 255, 0.2)',
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 6,
+    marginBottom: Platform.OS === 'android' ? 8 : 6,
   },
   flagEmoji: {
-    fontSize: 14,
+    fontSize: Platform.OS === 'android' ? 18 : 14,
+    textAlign: 'center',
+    includeFontPadding: false,
+    textAlignVertical: 'center',
   },
   username: {
     color: '#fff',
@@ -3324,5 +3658,76 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 14,
     fontWeight: '600',
+  },
+  shareModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  shareModalContent: {
+    backgroundColor: '#1a1a1a',
+    borderRadius: 16,
+    paddingTop: 16,
+    paddingBottom: 16,
+    paddingHorizontal: 20,
+    width: width * 0.75,
+    maxWidth: 320,
+  },
+  shareModalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  shareModalTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#fff',
+  },
+  shareOptionsContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    marginBottom: 16,
+  },
+  shareOption: {
+    alignItems: 'center',
+    gap: 6,
+  },
+  shareOptionIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(32, 213, 236, 0.15)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  shareOptionText: {
+    fontSize: 12,
+    color: '#fff',
+    fontWeight: '500',
+  },
+  shareModalDivider: {
+    height: 1,
+    backgroundColor: '#333',
+    marginVertical: 12,
+  },
+  shareActionButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#20D5EC',
+    paddingVertical: 10,
+    borderRadius: 8,
+    gap: 8,
+    marginBottom: 8,
+  },
+  reportButton: {
+    backgroundColor: '#FF6B6B',
+  },
+  shareActionButtonText: {
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '500',
   },
 });

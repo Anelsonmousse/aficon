@@ -52,14 +52,30 @@ export default function CategoryScreen() {
   // Check for access token on mount - navigate to login if missing
   useEffect(() => {
     const checkAccessToken = async () => {
-      const accessToken = await AsyncStorage.getItem('accessToken');
-      if (!accessToken) {
-        // No access token - immediately navigate to login without showing any UI
-        router.replace('/auth/sign_in');
-        return;
+      try {
+        const accessToken = await AsyncStorage.getItem('accessToken');
+        if (!accessToken) {
+          // No access token - navigate to login with a small delay to avoid navigation conflicts
+          setTimeout(() => {
+            try {
+              router.replace('/auth/sign_in');
+            } catch (navError) {
+              console.error('[CATEGORY] Navigation error:', navError);
+              // Fallback: try push instead
+              try {
+                router.push('/auth/sign_in');
+              } catch (pushError) {
+                console.error('[CATEGORY] Push navigation also failed:', pushError);
+              }
+            }
+          }, 100);
+          return;
+        }
+        // Token exists - proceed with fetching categories
+        fetchCategories();
+      } catch (error) {
+        console.error('[CATEGORY] Error checking access token:', error);
       }
-      // Token exists - proceed with fetching categories
-      fetchCategories();
     };
     
     checkAccessToken();
@@ -69,11 +85,27 @@ export default function CategoryScreen() {
   useFocusEffect(
     useCallback(() => {
       const checkAccessToken = async () => {
-        const accessToken = await AsyncStorage.getItem('accessToken');
-        if (!accessToken) {
-          // No access token - immediately navigate to login
-          router.replace('/auth/sign_in');
-          return;
+        try {
+          const accessToken = await AsyncStorage.getItem('accessToken');
+          if (!accessToken) {
+            // No access token - navigate to login with a small delay to avoid navigation conflicts
+            setTimeout(() => {
+              try {
+                router.replace('/auth/sign_in');
+              } catch (navError) {
+                console.error('[CATEGORY] Navigation error:', navError);
+                // Fallback: try push instead
+                try {
+                  router.push('/auth/sign_in');
+                } catch (pushError) {
+                  console.error('[CATEGORY] Push navigation also failed:', pushError);
+                }
+              }
+            }, 100);
+            return;
+          }
+        } catch (error) {
+          console.error('[CATEGORY] Error checking access token:', error);
         }
       };
       
@@ -107,7 +139,15 @@ export default function CategoryScreen() {
         },
       });
 
-      const data: CategoriesResponse = await response.json();
+      let data: CategoriesResponse;
+      try {
+        data = await response.json();
+      } catch (jsonError) {
+        console.error('[CATEGORY] Error parsing categories JSON:', jsonError);
+        setError('Unable to load categories. Please try again.');
+        Alert.alert('Error', 'Unable to load categories. Please try again.');
+        return;
+      }
 
       if (response.ok) {
         const fetchedCategories = data.data || [];
@@ -231,17 +271,37 @@ export default function CategoryScreen() {
     const videoUrl = cachedVideo || remoteVideoUrl;
     
     // Create player with current video URL (will be recreated when URL changes)
-    const player = useVideoPlayer(videoUrl, (player) => {
-      player.loop = true;
-      player.muted = true;
+    const player = useVideoPlayer(videoUrl || '', (player) => {
+      if (player) {
+        player.loop = true;
+        player.muted = true;
+      }
     });
 
     useEffect(() => {
-      if (isFocused && videoUrl) {
-        player.play();
-      } else {
-        player.pause();
+      if (!player || !videoUrl) return;
+      
+      try {
+        if (isFocused && videoUrl) {
+          player.play();
+        } else {
+          player.pause();
+        }
+      } catch (error) {
+        // Player might be released, ignore
+        console.error('[CATEGORY] Player error:', error);
       }
+      
+      return () => {
+        // Cleanup: pause player when component unmounts or dependencies change
+        try {
+          if (player) {
+            player.pause();
+          }
+        } catch (error) {
+          // Player already released, ignore
+        }
+      };
     }, [isFocused, player, videoUrl]);
 
     return (
@@ -252,16 +312,20 @@ export default function CategoryScreen() {
           { marginRight: index % 2 === 0 ? 8 : 0 }
         ]}
         onPress={() => {
-          router.push({
-            pathname: '/category-videos',
-            params: {
-              categoryId: item.id.toString(),
-              categoryName: item.name,
-            },
-          });
+          try {
+            router.push({
+              pathname: '/category-videos',
+              params: {
+                categoryId: item.id.toString(),
+                categoryName: item.name,
+              },
+            });
+          } catch (navError) {
+            console.error('[CATEGORY] Navigation error:', navError);
+          }
         }}
       >
-        {videoUrl ? (
+        {videoUrl && player ? (
           <VideoView
             key={videoUrl}
             player={player}

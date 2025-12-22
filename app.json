@@ -14,6 +14,10 @@
         "image": "./assets/images/splash.png",
         "resizeMode": "cover",
         "backgroundColor": "#000000"
+      },
+      "infoPlist": {
+        "NSCameraUsageDescription": "$(PRODUCT_NAME) needs access to your Camera.",
+        "NSMicrophoneUsageDescription": "$(PRODUCT_NAME) needs access to your Microphone."
       }
     },
     "android": {
@@ -84,7 +88,7 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "647b1ec6-4618-4a1f-87de-5ded97b791a0"
+        "projectId": "6cc0d7b5-5cce-440c-8404-10fd5d1bc023"
       }
     }
   }

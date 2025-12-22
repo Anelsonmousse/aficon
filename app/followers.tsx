@@ -27,6 +27,7 @@ interface Follower {
   following: number;
   videos: number;
   likes: number;
+  followed: boolean;
 }
 
 interface FollowersResponse {
@@ -73,8 +74,20 @@ export default function FollowersScreen() {
         
         if (append) {
           setFollowers(prev => [...prev, ...data.data]);
+          // Initialize following states from API response
+          const newStates: { [key: number]: boolean } = {};
+          data.data.forEach(follower => {
+            newStates[follower.user_id] = follower.followed || false;
+          });
+          setFollowingStates(prev => ({ ...prev, ...newStates }));
         } else {
           setFollowers(data.data);
+          // Initialize following states from API response
+          const initialStates: { [key: number]: boolean } = {};
+          data.data.forEach(follower => {
+            initialStates[follower.user_id] = follower.followed || false;
+          });
+          setFollowingStates(initialStates);
         }
 
         setOffset(currentOffset + data.data.length);
@@ -130,15 +143,12 @@ export default function FollowersScreen() {
 
       if (newFollowingState) {
         // Follow user
-        const response = await fetchWithAuth(buildApiUrl('api/activites/follows/'), {
+        const url = `${buildApiUrl('api/followers/')}?user_id=${follower.user_id}`;
+        const response = await fetchWithAuth(url, {
           method: 'POST',
           headers: {
             'accept': 'application/json',
-            'Content-Type': 'application/json',
           },
-          body: JSON.stringify({
-            user_id: follower.user_id,
-          }),
         });
 
         if (!response.ok) {
@@ -150,7 +160,8 @@ export default function FollowersScreen() {
         }
       } else {
         // Unfollow user
-        const response = await fetchWithAuth(buildApiUrl(`api/activites/follows/${follower.user_id}`), {
+        const url = buildApiUrl(`api/followers/${follower.user_id}`);
+        const response = await fetchWithAuth(url, {
           method: 'DELETE',
           headers: {
             'accept': 'application/json',

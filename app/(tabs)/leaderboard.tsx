@@ -105,7 +105,13 @@ export default function LeaderboardScreen() {
         });
 
         if (response.ok) {
-          const data = await response.json();
+          let data;
+          try {
+            data = await response.json();
+          } catch (jsonError) {
+            console.error('[LEADERBOARD] Error parsing competition JSON:', jsonError);
+            return;
+          }
           if (data.end_date) {
             const endDate = new Date(data.end_date);
             setCompetitionEndDate(endDate);
@@ -129,11 +135,15 @@ export default function LeaderboardScreen() {
       try {
         const userDataStr = await AsyncStorage.getItem('userData');
         if (userDataStr) {
-          const parsed = JSON.parse(userDataStr);
-          setUserData(parsed);
+          try {
+            const parsed = JSON.parse(userDataStr);
+            setUserData(parsed);
+          } catch (parseError) {
+            console.error('[LEADERBOARD] Error parsing user data JSON:', parseError);
+          }
         }
       } catch (error) {
-        console.error('Error loading user data:', error);
+        console.error('[LEADERBOARD] Error loading user data:', error);
       }
     };
     
@@ -187,11 +197,17 @@ export default function LeaderboardScreen() {
         });
 
         if (response.ok) {
-          const data: RankingsResponse = await response.json();
+          let data: RankingsResponse;
+          try {
+            data = await response.json();
+          } catch (jsonError) {
+            console.error('[LEADERBOARD] Error parsing rankings JSON:', jsonError);
+            return;
+          }
           console.log('Rankings data:', data);
           setRankings(data);
         } else {
-          console.error('Error fetching rankings:', response.status);
+          console.error('[LEADERBOARD] Error fetching rankings:', response.status);
         }
       } catch (error) {
         console.error('Error fetching rankings:', error);
@@ -249,13 +265,20 @@ export default function LeaderboardScreen() {
         },
       });
 
-      const data: CategoriesResponse = await response.json();
+      let data: CategoriesResponse;
+      try {
+        data = await response.json();
+      } catch (jsonError) {
+        console.error('[LEADERBOARD] Error parsing categories JSON:', jsonError);
+        setCategories([]);
+        return;
+      }
 
       if (response.ok) {
         setCategories(data.data || []);
       } else {
         const errorMsg = typeof data === 'string' ? data : (data as any).message || 'Failed to load categories';
-        console.error('Error loading categories:', errorMsg);
+        console.error('[LEADERBOARD] Error loading categories:', errorMsg);
         setCategories([]);
       }
     } catch (error) {
@@ -267,10 +290,14 @@ export default function LeaderboardScreen() {
   };
 
   const handleUserPress = (userId: number, username: string) => {
-    router.push({
-      pathname: '/user-profile',
-      params: { userId: userId.toString(), username: username }
-    });
+    try {
+      router.push({
+        pathname: '/user-profile',
+        params: { userId: userId.toString(), username: username }
+      });
+    } catch (navError) {
+      console.error('[LEADERBOARD] Navigation error:', navError);
+    }
   };
 
   const renderRankBadge = (rank: number, badgeType: string | null) => {

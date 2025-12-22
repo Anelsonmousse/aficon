@@ -499,6 +499,7 @@ export default function CreateScreen() {
   const recordingStartTimeRef = useRef<number>(0);
   const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const cameraReadyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isRecordingStartedRef = useRef<boolean>(false);
   const insets = useSafeAreaInsets();
 
   const MINIMUM_RECORDING_DURATION = 1000;
@@ -508,11 +509,27 @@ export default function CreateScreen() {
   // Check for access token on mount - navigate to login if missing
   useEffect(() => {
     const checkAccessToken = async () => {
-      const accessToken = await AsyncStorage.getItem('accessToken');
-      if (!accessToken) {
-        // No access token - immediately navigate to login without showing any UI
-        router.replace('/auth/sign_in');
-        return;
+      try {
+        const accessToken = await AsyncStorage.getItem('accessToken');
+        if (!accessToken) {
+          // No access token - navigate to login with a small delay to avoid navigation conflicts
+          setTimeout(() => {
+            try {
+              router.replace('/auth/sign_in');
+            } catch (navError) {
+              console.error('[CREATE] Navigation error:', navError);
+              // Fallback: try push instead
+              try {
+                router.push('/auth/sign_in');
+              } catch (pushError) {
+                console.error('[CREATE] Push navigation also failed:', pushError);
+              }
+            }
+          }, 100);
+          return;
+        }
+      } catch (error) {
+        console.error('[CREATE] Error checking access token:', error);
       }
     };
     
@@ -538,11 +555,28 @@ export default function CreateScreen() {
   useFocusEffect(
     useCallback(() => {
       const checkAndReset = async () => {
-        // Check for access token first
-        const accessToken = await AsyncStorage.getItem('accessToken');
-        if (!accessToken) {
-          // No access token - immediately navigate to login
-          router.replace('/auth/sign_in');
+        try {
+          // Check for access token first
+          const accessToken = await AsyncStorage.getItem('accessToken');
+          if (!accessToken) {
+            // No access token - navigate to login with a small delay to avoid navigation conflicts
+            setTimeout(() => {
+              try {
+                router.replace('/auth/sign_in');
+              } catch (navError) {
+                console.error('[CREATE] Navigation error:', navError);
+                // Fallback: try push instead
+                try {
+                  router.push('/auth/sign_in');
+                } catch (pushError) {
+                  console.error('[CREATE] Push navigation also failed:', pushError);
+                }
+              }
+            }, 100);
+            return;
+          }
+        } catch (error) {
+          console.error('[CREATE] Error checking access token:', error);
           return;
         }
 
@@ -557,6 +591,7 @@ export default function CreateScreen() {
         setShowFileSizeError(false);
         recordingPromiseRef.current = null;
         recordingStartTimeRef.current = 0;
+        isRecordingStartedRef.current = false;
         
         // Reset video editing state
         resetVideoEditingState();
@@ -658,82 +693,18 @@ export default function CreateScreen() {
         return;
       }
 
-      // Show native alert to choose between images and video
-      Alert.alert(
-        'Select Media',
-        'Choose what you want to upload',
-        [
-          {
-            text: 'Images',
-            onPress: handleImageSelection,
-          },
-          {
-            text: 'Video',
-            onPress: handleVideoSelection,
-          },
-          {
-            text: 'Cancel',
-            style: 'cancel',
-          },
-        ]
-      );
+      // Open video picker directly
+      handleVideoSelection();
     } catch (error: any) {
       console.error('Error in handleUploadChoice:', error);
       Alert.alert(
         'Error',
-        'An error occurred while selecting the media. Please try again.',
+        'An error occurred while selecting the video. Please try again.',
         [{ text: 'OK' }]
       );
     }
   };
 
-  const handleImageSelection = async () => {
-    try {
-      console.log('Opening image picker...');
-      const pickerOptions: ImagePicker.ImagePickerOptions = {
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        quality: 1,
-      };
-
-      // Add multiple selection if supported
-      if (Platform.OS === 'ios' || Platform.OS === 'android') {
-        pickerOptions.allowsMultipleSelection = true;
-        pickerOptions.selectionLimit = 15;
-      }
-
-      const result = await ImagePicker.launchImageLibraryAsync(pickerOptions);
-
-      if (!result.canceled && result.assets && result.assets.length > 0) {
-        const images = result.assets.map(asset => asset.uri);
-        
-        try {
-          const imageUrisParam = JSON.stringify(images);
-          
-          // Navigate to upload screen with image URIs
-          router.push({
-            pathname: '/upload',
-            params: { 
-              imageUris: imageUrisParam,
-            },
-          });
-        } catch (navError) {
-          console.error('Navigation error:', navError);
-          Alert.alert(
-            'Error',
-            'Failed to navigate to upload screen. Please try again.',
-            [{ text: 'OK' }]
-          );
-        }
-      }
-    } catch (error: any) {
-      console.error('Error selecting images:', error);
-      Alert.alert(
-        'Error',
-        'An error occurred while selecting images. Please try again.',
-        [{ text: 'OK' }]
-      );
-    }
-  };
 
   const handleVideoSelection = async () => {
     try {
@@ -855,6 +826,7 @@ export default function CreateScreen() {
       setCameraMode('video');
       setIsRecording(true);
       setRecordingDuration(0);
+      isRecordingStartedRef.current = false;
       
       await new Promise(resolve => setTimeout(resolve, 300));
       
@@ -865,53 +837,22 @@ export default function CreateScreen() {
       recordingTimerRef.current = setInterval(() => {
         const elapsed = Math.floor((Date.now() - recordingStartTimeRef.current) / 1000);
         setRecordingDuration(elapsed);
+        
+        // Auto-stop at max duration
+        if (elapsed >= MAX_RECORDING_DURATION) {
+          stopRecording();
+        }
       }, 1000);
       
       recordingPromiseRef.current = cameraRef.current.recordAsync({
         maxDuration: MAX_RECORDING_DURATION,
       });
       
-      const video = await recordingPromiseRef.current;
-      
-      if (recordingTimerRef.current) {
-        clearInterval(recordingTimerRef.current);
-        recordingTimerRef.current = null;
-      }
-      
-      setIsRecording(false);
-      setCameraMode('picture'); 
-      recordingPromiseRef.current = null;
-      recordingStartTimeRef.current = 0;
-      setRecordingDuration(0);
-      
-      if (video?.uri) {
-        console.log('Video recorded:', video);
-        
-        // Reset editing state before setting new video
-        resetVideoEditingState();
-        
-        // Check file size using FileSystem API
-        try {
-          const fileInfo = await FileSystem.getInfoAsync(video.uri);
-          
-          if (fileInfo.exists && fileInfo.size) {
-            const fileSizeMB = fileInfo.size / (1024 * 1024);
-            console.log(`Video size: ${fileSizeMB.toFixed(2)} MB`);
-            
-            if (fileSizeMB > MAX_FILE_SIZE_MB) {
-              setShowFileSizeError(true);
-              setTimeout(() => setShowFileSizeError(false), 3000);
-              return;
-            }
-          }
-          
-          setCapturedVideo(video.uri); 
-        } catch (error) {
-          console.error('Error checking file size:', error);
-          // If we can't check size, still allow the video
-          setCapturedVideo(video.uri);
-        }
-      }
+      // Mark that recording has started after a short delay
+      // This ensures the recording actually begins before we allow stopping
+      setTimeout(() => {
+        isRecordingStartedRef.current = true;
+      }, 500);
       
     } catch (error: any) {
       if (recordingTimerRef.current) {
@@ -919,21 +860,31 @@ export default function CreateScreen() {
         recordingTimerRef.current = null;
       }
       
-      if (error?.message?.includes('Recording was stopped')) {
-        console.log('Recording was stopped by user');
-      } else {
-        console.error('Error during recording:', error);
-      }
+      console.error('Error starting recording:', error);
       setIsRecording(false);
       setCameraMode('picture'); 
       recordingPromiseRef.current = null;
       recordingStartTimeRef.current = 0;
       setRecordingDuration(0);
+      isRecordingStartedRef.current = false;
     }
   };
 
   const stopRecording = async () => {
     if (!cameraRef.current || !isRecording) return;
+    
+    // Don't allow stopping if recording hasn't actually started yet
+    if (!isRecordingStartedRef.current || !recordingPromiseRef.current) {
+      console.log('Recording not started yet, waiting...');
+      // Wait a bit and try again
+      await new Promise(resolve => setTimeout(resolve, 500));
+      if (!isRecordingStartedRef.current || !recordingPromiseRef.current) {
+        console.log('Recording still not started, canceling stop');
+        setIsRecording(false);
+        setCameraMode('picture');
+        return;
+      }
+    }
     
     const recordingDuration = Date.now() - recordingStartTimeRef.current;
     
@@ -956,39 +907,67 @@ export default function CreateScreen() {
       }
       
       if (recordingPromiseRef.current) {
-        const video = await recordingPromiseRef.current;
-        console.log('Video recorded:', video);
-        recordingPromiseRef.current = null;
-        recordingStartTimeRef.current = 0;
-        setRecordingDuration(0);
-        
-        if (video?.uri) {
-          // Reset editing state before setting new video
-          resetVideoEditingState();
+        try {
+          const video = await recordingPromiseRef.current;
+          console.log('Video recorded:', video);
+          recordingPromiseRef.current = null;
+          recordingStartTimeRef.current = 0;
+          setRecordingDuration(0);
           
-          // Check file size
-          try {
-            const fileInfo = await FileSystem.getInfoAsync(video.uri);
+          if (video?.uri) {
+            // Reset editing state before setting new video
+            resetVideoEditingState();
             
-            if (fileInfo.exists && fileInfo.size) {
-              const fileSizeMB = fileInfo.size / (1024 * 1024);
-              console.log(`Video size: ${fileSizeMB.toFixed(2)} MB`);
+            // Check file size
+            try {
+              const fileInfo = await FileSystem.getInfoAsync(video.uri);
               
-              if (fileSizeMB > MAX_FILE_SIZE_MB) {
-                setShowFileSizeError(true);
-                setTimeout(() => setShowFileSizeError(false), 3000);
-                setIsRecording(false);
-                setCameraMode('picture');
-                return;
+              if (fileInfo.exists && fileInfo.size) {
+                const fileSizeMB = fileInfo.size / (1024 * 1024);
+                console.log(`Video size: ${fileSizeMB.toFixed(2)} MB`);
+                
+                if (fileSizeMB > MAX_FILE_SIZE_MB) {
+                  setShowFileSizeError(true);
+                  setTimeout(() => setShowFileSizeError(false), 3000);
+                  setIsRecording(false);
+                  setCameraMode('picture');
+                  return;
+                }
               }
+              
+              setCapturedVideo(video.uri);
+            } catch (error) {
+              console.error('Error checking file size:', error);
+              // If we can't check size, still allow the video
+              setCapturedVideo(video.uri);
             }
-            
-            setCapturedVideo(video.uri);
-          } catch (error) {
-            console.error('Error checking file size:', error);
-            // If we can't check size, still allow the video
-            setCapturedVideo(video.uri);
+          } else {
+            // No video URI - recording might have been too short
+            throw new Error('No video data produced - recording was too short');
           }
+        } catch (promiseError: any) {
+          // Handle errors from the recording promise
+          const errorMessage = promiseError?.message || '';
+          if (errorMessage.includes('no data could be produced') || 
+              errorMessage.includes('Recording was stopped before any data could be produced') ||
+              errorMessage.includes('No video data produced') ||
+              errorMessage.includes('too short')) {
+            console.log('Recording too short - no data produced:', errorMessage);
+            Alert.alert(
+              'Recording Too Short',
+              'Please record for at least 1 second.',
+              [{ text: 'OK' }]
+            );
+            recordingPromiseRef.current = null;
+            recordingStartTimeRef.current = 0;
+            setRecordingDuration(0);
+            isRecordingStartedRef.current = false;
+            setIsRecording(false);
+            setCameraMode('picture');
+            return;
+          }
+          // Re-throw other errors to be caught by outer catch
+          throw promiseError;
         }
       }
       
@@ -1000,8 +979,15 @@ export default function CreateScreen() {
         recordingTimerRef.current = null;
       }
       
-      if (error?.message?.includes('no data could be produced')) {
+      if (error?.message?.includes('no data could be produced') || 
+          error?.message?.includes('Recording was stopped before any data could be produced')) {
         console.log('Recording too short - no data produced');
+        // Show a user-friendly message
+        Alert.alert(
+          'Recording Too Short',
+          'Please record for at least 1 second.',
+          [{ text: 'OK' }]
+        );
       } else {
         console.error('Error stopping recording:', error);
       }
@@ -1010,6 +996,7 @@ export default function CreateScreen() {
       recordingPromiseRef.current = null;
       recordingStartTimeRef.current = 0;
       setRecordingDuration(0);
+      isRecordingStartedRef.current = false;
     }
   };
 
@@ -1221,21 +1208,13 @@ export default function CreateScreen() {
       return;
     }
     
-    takePicture();
-  };
-
-  const handleLongPress = () => {
-    if (!isCameraReady) {
-      console.log('Please wait for camera to be ready');
-      return;
-    }
-    
+    // Start recording video on tap
     if (!isRecording) {
       startRecording();
     }
   };
 
-  const handlePressOut = () => {
+  const handleStopRecording = () => {
     if (isRecording) {
       stopRecording();
     }
@@ -1311,11 +1290,9 @@ export default function CreateScreen() {
                 <Text style={styles.instructionText}>
                   {isRecording 
                     ? `🔴 ${Math.floor(recordingDuration / 60)}:${String(recordingDuration % 60).padStart(2, '0')} / 4:00` 
-                    : cameraMode === 'video' 
-                    ? '🎥 Video Mode' 
-                    : 'Tap for photo • Hold for video'}
+                    : 'Tap to start recording video'}
                 </Text>
-                {!isRecording && cameraMode === 'picture' && (
+                {!isRecording && (
                   <Text style={styles.videoLimitText}>
                     📹 Video: Max 4 mins • Max 100 MB
                   </Text>
@@ -1335,24 +1312,25 @@ export default function CreateScreen() {
                   />
                 </Pressable>
                 
-                <Pressable
-                  style={[
-                    styles.recordButton, 
-                    isRecording && styles.recordButtonActive,
-                    !isCameraReady && styles.recordButtonDisabled
-                  ]}
-                  onPress={handleRecordPress}
-                  onLongPress={handleLongPress}
-                  onPressOut={handlePressOut}
-                  delayLongPress={300}
-                  disabled={!isCameraReady}
-                >
-                  {isRecording ? (
-                    <View style={styles.stopIcon} />
-                  ) : (
+                {!isRecording ? (
+                  <Pressable
+                    style={[
+                      styles.recordButton, 
+                      !isCameraReady && styles.recordButtonDisabled
+                    ]}
+                    onPress={handleRecordPress}
+                    disabled={!isCameraReady}
+                  >
                     <View style={styles.recordIcon} />
-                  )}
-                </Pressable>
+                  </Pressable>
+                ) : (
+                  <Pressable
+                    style={[styles.recordButton, styles.recordButtonActive]}
+                    onPress={handleStopRecording}
+                  >
+                    <View style={styles.stopIcon} />
+                  </Pressable>
+                )}
               </View>
             </View>
           </View>

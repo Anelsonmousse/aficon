@@ -27,6 +27,7 @@ interface Following {
   following: number;
   videos: number;
   likes: number;
+  followed: boolean;
 }
 
 interface FollowingResponse {
@@ -73,20 +74,20 @@ export default function FollowingScreen() {
         
         if (append) {
           setFollowing(prev => [...prev, ...data.data]);
-          // Initialize new users as following
+          // Initialize following states from API response
           const newStates: { [key: number]: boolean } = {};
           data.data.forEach(user => {
-            newStates[user.user_id] = true;
+            newStates[user.user_id] = user.followed || false;
           });
           setFollowingStates(prev => ({ ...prev, ...newStates }));
         } else {
           setFollowing(data.data);
-          // Initialize all as following since they're in the following list
+          // Initialize following states from API response
           const initialStates: { [key: number]: boolean } = {};
           data.data.forEach(user => {
-            initialStates[user.user_id] = true;
+            initialStates[user.user_id] = user.followed || false;
           });
-          setFollowingStates(prev => ({ ...prev, ...initialStates }));
+          setFollowingStates(initialStates);
         }
 
         setOffset(currentOffset + data.data.length);
@@ -150,15 +151,12 @@ export default function FollowingScreen() {
 
       if (newFollowingState) {
         // Follow user
-        const response = await fetchWithAuth(buildApiUrl('api/activites/follows/'), {
+        const url = `${buildApiUrl('api/followers/')}?user_id=${user.user_id}`;
+        const response = await fetchWithAuth(url, {
           method: 'POST',
           headers: {
             'accept': 'application/json',
-            'Content-Type': 'application/json',
           },
-          body: JSON.stringify({
-            user_id: user.user_id,
-          }),
         });
 
         if (!response.ok) {
@@ -170,7 +168,8 @@ export default function FollowingScreen() {
         }
       } else {
         // Unfollow user
-        const response = await fetchWithAuth(buildApiUrl(`api/activites/follows/${user.user_id}`), {
+        const url = buildApiUrl(`api/followers/${user.user_id}`);
+        const response = await fetchWithAuth(url, {
           method: 'DELETE',
           headers: {
             'accept': 'application/json',

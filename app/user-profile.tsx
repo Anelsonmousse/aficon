@@ -669,16 +669,28 @@ export default function UserProfileScreen() {
                 <Text style={[styles.statCardNumber, dynamicStyles.statCardNumber]}>{userData.videos}</Text>
                 <Text style={[styles.statCardLabel, dynamicStyles.statCardLabel]}>Videos</Text>
               </View>
-              <View style={[styles.statCard, dynamicStyles.statCard]}>
+              <Pressable 
+                style={[styles.statCard, dynamicStyles.statCard]}
+                onPress={() => router.push({
+                  pathname: '/user-followers',
+                  params: { userId: userId, username: userData.username }
+                })}
+              >
                 <Ionicons name="people" size={Platform.OS === 'android' ? 16 : 20} color="#20D5EC" />
                 <Text style={[styles.statCardNumber, dynamicStyles.statCardNumber]}>{userData.followers}</Text>
                 <Text style={[styles.statCardLabel, dynamicStyles.statCardLabel]}>Followers</Text>
-              </View>
-              <View style={[styles.statCard, dynamicStyles.statCard]}>
+              </Pressable>
+              <Pressable 
+                style={[styles.statCard, dynamicStyles.statCard]}
+                onPress={() => router.push({
+                  pathname: '/user-following',
+                  params: { userId: userId, username: userData.username }
+                })}
+              >
                 <Ionicons name="person-add" size={Platform.OS === 'android' ? 16 : 20} color="#20D5EC" />
                 <Text style={[styles.statCardNumber, dynamicStyles.statCardNumber]}>{userData.following}</Text>
                 <Text style={[styles.statCardLabel, dynamicStyles.statCardLabel]}>Following</Text>
-              </View>
+              </Pressable>
               <View style={[styles.statCard, dynamicStyles.statCard]}>
                 <Ionicons name="heart" size={Platform.OS === 'android' ? 16 : 20} color="#20D5EC" />
                 <Text style={[styles.statCardNumber, dynamicStyles.statCardNumber]}>{userData.likes}</Text>

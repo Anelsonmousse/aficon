@@ -32,13 +32,14 @@ function RootLayoutContent() {
         <Stack.Screen name="notifications" options={{ headerShown: false, presentation: 'card' }} />
         <Stack.Screen name="followers" options={{ headerShown: false, presentation: 'card' }} />
         <Stack.Screen name="following" options={{ headerShown: false, presentation: 'card' }} />
+        <Stack.Screen name="user-followers" options={{ headerShown: false, presentation: 'card' }} />
+        <Stack.Screen name="user-following" options={{ headerShown: false, presentation: 'card' }} />
         <Stack.Screen 
           name="category-videos" 
           options={{ 
             headerShown: true, 
             presentation: 'card', 
             headerBackTitle: '',
-            headerBackTitleVisible: false,
             headerStyle: { backgroundColor: '#000' },
             headerTintColor: '#fff',
             headerTitleStyle: { color: '#fff', fontWeight: '700' },
