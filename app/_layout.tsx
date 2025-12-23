@@ -6,6 +6,7 @@ import 'react-native-reanimated';
 import { RefreshProvider } from '@/contexts/RefreshContext';
 import { ThemeProvider, useTheme } from '@/contexts/ThemeContext';
 import { UploadProvider } from '@/contexts/UploadContext';
+import { VideoProvider } from '@/contexts/VideoContext';
 
 export const unstable_settings = {
   anchor: '(tabs)',
@@ -18,7 +19,8 @@ function RootLayoutContent() {
     <NavigationThemeProvider value={effectiveTheme === 'dark' ? DarkTheme : DefaultTheme}>
       <RefreshProvider>
         <UploadProvider>
-          <Stack>
+          <VideoProvider>
+            <Stack>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="auth" options={{ headerShown: false, presentation: 'card' }} />
         <Stack.Screen name="edit-profile" options={{ headerShown: false, presentation: 'card' }} />
@@ -47,6 +49,7 @@ function RootLayoutContent() {
         />
         <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
         </Stack>
+          </VideoProvider>
         </UploadProvider>
       </RefreshProvider>
       <StatusBar style={effectiveTheme === 'dark' ? 'light' : 'dark'} />

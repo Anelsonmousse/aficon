@@ -4,7 +4,6 @@ import Slider from '@react-native-community/slider';
 import { Audio } from 'expo-av';
 import { Camera, CameraType, CameraView, useCameraPermissions } from 'expo-camera';
 import * as FileSystem from 'expo-file-system/legacy';
-import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { VideoView, useVideoPlayer } from 'expo-video';
@@ -475,8 +474,6 @@ export default function CreateScreen() {
   const [facing, setFacing] = useState<CameraType>('back');
   const [isRecording, setIsRecording] = useState(false);
   const [isCameraReady, setIsCameraReady] = useState(false);
-  const [cameraMode, setCameraMode] = useState<'picture' | 'video'>('picture');
-  const [capturedPhoto, setCapturedPhoto] = useState<string | null>(null);
   const [capturedVideo, setCapturedVideo] = useState<string | null>(null);
   const [recordingDuration, setRecordingDuration] = useState(0);
   const [showFileSizeError, setShowFileSizeError] = useState(false);
@@ -584,8 +581,6 @@ export default function CreateScreen() {
         setShowCamera(true);
         setIsRecording(false);
         setIsCameraReady(false);
-        setCameraMode('picture');
-        setCapturedPhoto(null);
         setCapturedVideo(null);
         setRecordingDuration(0);
         setShowFileSizeError(false);
@@ -679,7 +674,7 @@ export default function CreateScreen() {
         cameraReadyTimeoutRef.current = null;
       }
     };
-  }, [facing, cameraMode]);
+  }, [facing]);
 
   const handleUploadChoice = async () => {
     try {
@@ -823,12 +818,12 @@ export default function CreateScreen() {
     }
     
     try {
-      setCameraMode('video');
       setIsRecording(true);
       setRecordingDuration(0);
       isRecordingStartedRef.current = false;
       
-      await new Promise(resolve => setTimeout(resolve, 300));
+      // Wait a bit to ensure camera is ready for video recording
+      await new Promise(resolve => setTimeout(resolve, 500));
       
       recordingStartTimeRef.current = Date.now();
       console.log('Starting recording...');
@@ -862,7 +857,6 @@ export default function CreateScreen() {
       
       console.error('Error starting recording:', error);
       setIsRecording(false);
-      setCameraMode('picture'); 
       recordingPromiseRef.current = null;
       recordingStartTimeRef.current = 0;
       setRecordingDuration(0);
@@ -874,17 +868,16 @@ export default function CreateScreen() {
     if (!cameraRef.current || !isRecording) return;
     
     // Don't allow stopping if recording hasn't actually started yet
-    if (!isRecordingStartedRef.current || !recordingPromiseRef.current) {
-      console.log('Recording not started yet, waiting...');
-      // Wait a bit and try again
-      await new Promise(resolve => setTimeout(resolve, 500));
       if (!isRecordingStartedRef.current || !recordingPromiseRef.current) {
-        console.log('Recording still not started, canceling stop');
-        setIsRecording(false);
-        setCameraMode('picture');
-        return;
+        console.log('Recording not started yet, waiting...');
+        // Wait a bit and try again
+        await new Promise(resolve => setTimeout(resolve, 500));
+        if (!isRecordingStartedRef.current || !recordingPromiseRef.current) {
+          console.log('Recording still not started, canceling stop');
+          setIsRecording(false);
+          return;
+        }
       }
-    }
     
     const recordingDuration = Date.now() - recordingStartTimeRef.current;
     
@@ -930,7 +923,6 @@ export default function CreateScreen() {
                   setShowFileSizeError(true);
                   setTimeout(() => setShowFileSizeError(false), 3000);
                   setIsRecording(false);
-                  setCameraMode('picture');
                   return;
                 }
               }
@@ -963,7 +955,6 @@ export default function CreateScreen() {
             setRecordingDuration(0);
             isRecordingStartedRef.current = false;
             setIsRecording(false);
-            setCameraMode('picture');
             return;
           }
           // Re-throw other errors to be caught by outer catch
@@ -972,7 +963,6 @@ export default function CreateScreen() {
       }
       
       setIsRecording(false);
-      setCameraMode('picture'); 
     } catch (error: any) {
       if (recordingTimerRef.current) {
         clearInterval(recordingTimerRef.current);
@@ -989,10 +979,9 @@ export default function CreateScreen() {
           [{ text: 'OK' }]
         );
       } else {
-        console.error('Error stopping recording:', error);
+        console.error('Error stopping recording:', error        );
       }
       setIsRecording(false);
-      setCameraMode('picture'); 
       recordingPromiseRef.current = null;
       recordingStartTimeRef.current = 0;
       setRecordingDuration(0);
@@ -1000,61 +989,6 @@ export default function CreateScreen() {
     }
   };
 
-  const takePicture = async () => {
-    if (!cameraRef.current || !isCameraReady) {
-      console.log('Camera not ready yet');
-      return;
-    }
-
-    if (cameraMode !== 'picture') {
-      setCameraMode('picture');
-      await new Promise(resolve => setTimeout(resolve, 300));
-    }
-    
-    try {
-      const photo = await cameraRef.current.takePictureAsync({
-        quality: 1,
-        base64: false,
-      });
-      console.log('Photo taken:', photo);
-      if (photo?.uri) {
-        // If using front camera, flip the image horizontally to prevent mirroring
-        if (facing === 'front') {
-          try {
-            // Manipulate the image directly
-            const manipulatedImage = await ImageManipulator.manipulateAsync(
-              photo.uri,
-              [{ flip: ImageManipulator.FlipType.Horizontal }],
-              { 
-                compress: 1, 
-                format: ImageManipulator.SaveFormat.JPEG
-              }
-            );
-            setCapturedPhoto(manipulatedImage.uri);
-          } catch (manipulateError: any) {
-            console.error('Error manipulating image:', manipulateError);
-            // If manipulation fails (e.g., Photos library access error on iOS),
-            // gracefully fall back to using the original image
-            // The image will still be usable, just not flipped
-            setCapturedPhoto(photo.uri);
-          }
-        } else {
-          setCapturedPhoto(photo.uri);
-        }
-      }
-    } catch (error) {
-      console.error('Error taking picture:', error);
-    }
-  };
-
-  const handleRetake = () => {
-    setCapturedPhoto(null);
-  };
-
-  const handleUsePhoto = () => {
-    console.log('Using photo:', capturedPhoto);
-    setCapturedPhoto(null);
-  };
 
   const handleRetakeVideo = () => {
     setCapturedVideo(null);
@@ -1254,7 +1188,7 @@ export default function CreateScreen() {
           style={styles.camera}
           facing={facing}
           onCameraReady={handleCameraReady}
-          mode={cameraMode}
+          mode="video"
         >
           <View style={styles.overlay}>
             {!isCameraReady && (
@@ -1336,42 +1270,6 @@ export default function CreateScreen() {
           </View>
         </CameraView>
       )}
-
-      {/* Photo Preview Modal */}
-      <Modal
-        visible={capturedPhoto !== null}
-        transparent={true}
-        animationType="fade"
-        onRequestClose={handleRetake}
-      >
-        <View style={styles.photoPreviewContainer}>
-          {capturedPhoto && (
-            <Image 
-              source={{ uri: capturedPhoto }} 
-              style={styles.photoPreview}
-              resizeMode="contain"
-            />
-          )}
-          
-          <View style={styles.photoPreviewControls}>
-            <Pressable
-              style={styles.photoPreviewButton}
-              onPress={handleRetake}
-            >
-              <Ionicons name="close-circle" size={40} color="#fff" />
-              <Text style={styles.photoPreviewButtonText}>Retake</Text>
-            </Pressable>
-            
-            <Pressable
-              style={[styles.photoPreviewButton, styles.usePhotoButton]}
-              onPress={handleUsePhoto}
-            >
-              <Ionicons name="checkmark-circle" size={40} color="#20D5EC" />
-              <Text style={[styles.photoPreviewButtonText, styles.usePhotoButtonText]}>Use Photo</Text>
-            </Pressable>
-          </View>
-        </View>
-      </Modal>
 
       {/* Trimming Loading Modal */}
       <Modal

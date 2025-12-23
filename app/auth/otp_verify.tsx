@@ -20,6 +20,7 @@ export default function OTPVerification() {
   const params = useLocalSearchParams();
 
   const email = params.email as string;
+  const userType = params.userType as string | undefined;
 
   const dynamicStyles = {
     container: { backgroundColor: isDark ? '#000' : '#fff' },
@@ -129,6 +130,7 @@ export default function OTPVerification() {
           params: {
             email: email,
             otp: otpCode, // Use the parameter directly, not otp.join('')
+            userType: userType || 'user',
           }
         });
       } else if (response.status === 400) {

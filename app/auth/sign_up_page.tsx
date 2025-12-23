@@ -17,6 +17,56 @@ export default function SignUpPage() {
   
   const dynamicStyles = getDynamicStyles(isDark);
 
+  // List of general email providers that sponsors cannot use
+  const generalEmailProviders = [
+    'gmail.com',
+    'yahoo.com',
+    'hotmail.com',
+    'outlook.com',
+    'aol.com',
+    'icloud.com',
+    'mail.com',
+    'protonmail.com',
+    'yandex.com',
+    'zoho.com',
+    'gmx.com',
+    'live.com',
+    'msn.com',
+    'rediffmail.com',
+    'inbox.com',
+    'mailinator.com',
+    'tempmail.com',
+    'guerrillamail.com',
+  ];
+
+  // Check if email is from a general email provider
+  const isGeneralEmail = (emailAddress: string): boolean => {
+    const emailLower = emailAddress.toLowerCase().trim();
+    const domain = emailLower.split('@')[1];
+    if (!domain) return false;
+    
+    // Check if domain matches any general email provider
+    return generalEmailProviders.some(provider => 
+      domain === provider || domain.endsWith(`.${provider}`)
+    );
+  };
+
+  // Check if email is valid for the selected user type
+  const isEmailValid = (): boolean => {
+    if (!email.trim()) return false;
+    
+    // Basic email validation
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) return false;
+    
+    // For sponsors, check if it's a general email
+    if (userType === 'sponsor' && isGeneralEmail(email)) {
+      return false;
+    }
+    
+    return true;
+  };
+
   const signIn = () => {
     router.push('/auth/sign_in');
   };
@@ -30,11 +80,27 @@ export default function SignUpPage() {
         return;
       }
 
+      // For sponsors, check if email is from a general provider
+      if (userType === 'sponsor' && isGeneralEmail(email)) {
+        Alert.alert(
+          'Work Email Required',
+          'Sponsors must use a work or professional email address. General email providers (Gmail, Yahoo, Hotmail, etc.) are not allowed for sponsor accounts.',
+          [{ text: 'OK' }]
+        );
+        return;
+      }
+
       setLoading(true);
       try {
         // Encode email for URL
         const encodedEmail = encodeURIComponent(email.trim());
         const url = `${buildApiUrl('/user/direct/register')}?email=${encodedEmail}`;
+        
+        // Prepare request body with user_type if sponsor
+        const requestBody: { user_type?: string } = {};
+        if (userType === 'sponsor') {
+          requestBody.user_type = 'sponsor';
+        }
         
         const response = await fetch(url, {
           method: 'POST',
@@ -42,6 +108,7 @@ export default function SignUpPage() {
             'accept': 'application/json',
             'Content-Type': 'application/json',
           },
+          body: userType === 'sponsor' ? JSON.stringify(requestBody) : undefined,
         });
 
         const data = await response.json();
@@ -52,7 +119,8 @@ export default function SignUpPage() {
           router.push({
             pathname: '/auth/otp_verify',
             params: {
-              email: email.trim()
+              email: email.trim(),
+              userType: userType
             }
           });
         } else {
@@ -138,7 +206,7 @@ export default function SignUpPage() {
               <Text style={[styles.label, dynamicStyles.label]}>Email</Text>
               <TextInput
                 style={[styles.emailInput, dynamicStyles.emailInput]}
-                placeholder="Email"
+                placeholder={userType === 'sponsor' ? "Work Email (required)" : "Email"}
                 keyboardType="email-address"
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -147,14 +215,19 @@ export default function SignUpPage() {
                 placeholderTextColor={isDark ? '#999' : '#999'}
                 editable={!loading}
               />
+              {userType === 'sponsor' && email.trim() && isGeneralEmail(email) && (
+                <Text style={[styles.errorText, dynamicStyles.errorText]}>
+                  Sponsors must use a work or professional email address. General email providers are not allowed.
+                </Text>
+              )}
 
               <TouchableOpacity 
                 style={[
                   styles.continueButton,
-                  (!email.trim() || loading) && styles.continueButtonDisabled
+                  (!isEmailValid() || loading) && styles.continueButtonDisabled
                 ]}
                 onPress={handleContinue}
-                disabled={!email.trim() || loading}
+                disabled={!isEmailValid() || loading}
               >
                 {loading ? (
                   <ActivityIndicator color="white" size="small" />
@@ -163,16 +236,20 @@ export default function SignUpPage() {
                 )}
               </TouchableOpacity>
 
-            <View style={styles.dividerContainer}>
-              <View style={[styles.line, dynamicStyles.line]} />
-              <Text style={[styles.orText, dynamicStyles.orText]}>OR</Text>
-              <View style={[styles.line, dynamicStyles.line]} />
-            </View>
+            {userType === 'user' && (
+              <>
+                <View style={styles.dividerContainer}>
+                  <View style={[styles.line, dynamicStyles.line]} />
+                  <Text style={[styles.orText, dynamicStyles.orText]}>OR</Text>
+                  <View style={[styles.line, dynamicStyles.line]} />
+                </View>
 
-            <TouchableOpacity style={[styles.googleButton, dynamicStyles.googleButton]} disabled={loading}>
-              <FontAwesome name="google" size={20} color="#DB4437" />
-              <Text style={[styles.googleButtonText, dynamicStyles.googleButtonText]}>Continue with Google</Text>
-            </TouchableOpacity>
+                <TouchableOpacity style={[styles.googleButton, dynamicStyles.googleButton]} disabled={loading}>
+                  <FontAwesome name="google" size={20} color="#DB4437" />
+                  <Text style={[styles.googleButtonText, dynamicStyles.googleButtonText]}>Continue with Google</Text>
+                </TouchableOpacity>
+              </>
+            )}
 
             <Text style={[styles.termsText, dynamicStyles.termsText]}>
               By continuing, you agree to Africon's{' '}
@@ -486,6 +563,13 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#fff',
   },
+  errorText: {
+    fontSize: 12,
+    color: '#ff3b30',
+    marginTop: -15,
+    marginBottom: 10,
+    paddingHorizontal: 4,
+  },
 });
 
 const getDynamicStyles = (isDark: boolean) => StyleSheet.create({
@@ -562,6 +646,13 @@ const getDynamicStyles = (isDark: boolean) => StyleSheet.create({
   },
   emailExistsCancelText: {
     color: isDark ? '#fff' : '#666',
+  },
+  errorText: {
+    fontSize: 12,
+    color: '#ff3b30',
+    marginTop: -15,
+    marginBottom: 10,
+    paddingHorizontal: 4,
   },
 });
 

@@ -17,6 +17,7 @@ export default function Password() {
 
     const email = params.email as string;
     const otp = params.otp as string;
+    const userType = params.userType as string | undefined;
 
     // Debug: Log params when component mounts or params change
     useEffect(() => {
@@ -122,7 +123,12 @@ export default function Password() {
                 }
 
                 setIsSubmitting(false);
-                router.push('/auth/birthday');
+                // Navigate to sponsor info page for sponsors, birthday for regular users
+                if (userType === 'sponsor') {
+                  router.push('/auth/sponsor_info');
+                } else {
+                  router.push('/auth/birthday');
+                }
             } else {
                 setIsSubmitting(false);
                 const errorMsg = typeof data === 'string' ? data : (data.message || data.detail?.[0]?.msg || 'Something went wrong. Please try again.');

@@ -1,7 +1,8 @@
 import { buildApiUrl, buildStorageUrl, convertGsUrlToHttps, fetchWithAuth, setOnUnauthorizedCallback } from '@/constants/api';
 import { useRefresh } from '@/contexts/RefreshContext';
 import { useUpload } from '@/contexts/UploadContext';
-import { Feather, FontAwesome, Ionicons } from '@expo/vector-icons';
+import { useVideo } from '@/contexts/VideoContext';
+import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo, { NetInfoState } from '@react-native-community/netinfo';
 import { useIsFocused } from '@react-navigation/native';
@@ -14,12 +15,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 const { width, height } = Dimensions.get('window');
 
-// Memory cache for video players (LRU cache)
-type MemoryCacheEntry = {
-  player: any;
-  lastAccessed: number;
-  videoId: string;
-};
+// No memory cache - play directly from HLS
 
 type NetworkInfo = {
   type: 'wifi' | 'cellular' | 'ethernet' | 'none' | 'unknown';
@@ -273,12 +269,18 @@ export default function HomeScreen() {
   const { uploadStatus, clearUploadStatus } = useUpload();
   const allPlayersRef = useRef<Map<number, any>>(new Map()); // Track all video players
   const { isRefreshing, setIsRefreshing } = useRefresh();
+  const { setCurrentVideoItem } = useVideo();
   const [videoData, setVideoData] = useState<VideoItem[]>([]);
   const [isLoadingVideos, setIsLoadingVideos] = useState(false); // Start as false to allow UI to render immediately
+
+  // Update video data when vote/bookmark state changes
+  const updateVideoData = useCallback((videoId: string, updates: Partial<VideoItem>) => {
+    setVideoData(prev => prev.map(video => 
+      video.id === videoId ? { ...video, ...updates } : video
+    ));
+  }, []);
   
-  // Memory cache for video players (LRU with max 10 entries)
-  const memoryCacheRef = useRef<Map<string, MemoryCacheEntry>>(new Map());
-  const MAX_MEMORY_CACHE_SIZE = 10;
+  // No memory cache - play directly from HLS
   
   // Network state for smart bitrate selection
   const [networkInfo, setNetworkInfo] = useState<NetworkInfo>({
@@ -781,48 +783,7 @@ export default function HomeScreen() {
   // No caching - all videos play directly from HLS
 
   // Memory cache management (LRU eviction)
-  const getFromMemoryCache = useCallback((videoId: string): any | null => {
-    const entry = memoryCacheRef.current.get(videoId);
-    if (entry) {
-      // Update last accessed time
-      entry.lastAccessed = Date.now();
-      memoryCacheRef.current.set(videoId, entry);
-      return entry.player;
-    }
-    return null;
-  }, []);
-
-  const addToMemoryCache = useCallback((videoId: string, player: any) => {
-    // If cache is full, remove least recently used
-    if (memoryCacheRef.current.size >= MAX_MEMORY_CACHE_SIZE) {
-      let oldestKey = '';
-      let oldestTime = Date.now();
-      
-      memoryCacheRef.current.forEach((entry, key) => {
-        if (entry.lastAccessed < oldestTime) {
-          oldestTime = entry.lastAccessed;
-          oldestKey = key;
-        }
-      });
-      
-      if (oldestKey) {
-        memoryCacheRef.current.delete(oldestKey);
-        console.log(`🗑️ Evicted video ${oldestKey} from memory cache`);
-      }
-    }
-    
-    memoryCacheRef.current.set(videoId, {
-      player,
-      lastAccessed: Date.now(),
-      videoId,
-    });
-    console.log(`💾 Added video ${videoId} to memory cache (size: ${memoryCacheRef.current.size})`);
-  }, []);
-
-  const clearMemoryCache = useCallback(() => {
-    memoryCacheRef.current.clear();
-    console.log('🗑️ Memory cache cleared');
-  }, []);
+  // No memory cache - play directly from HLS
 
   // Manage sliding window cache: 2 videos behind, current, 2 videos ahead
   // useEffect(() => {
@@ -1141,13 +1102,14 @@ export default function HomeScreen() {
     }
   };
 
-  const VideoItem = ({ item, index, navBarHeight, addToMemoryCache }: { 
+  const VideoItem = ({ item, index, navBarHeight, onVideoUpdate }: { 
     item: VideoItem, 
     index: number, 
     navBarHeight: number,
-    addToMemoryCache: (videoId: string, player: any) => void,
+    onVideoUpdate?: (videoId: string, updates: Partial<VideoItem>) => void,
   }) => {
     const router = useRouter();
+    const { setActionHandlers } = useVideo();
     const [isPlaying, setIsPlaying] = useState(false);
     const [showSeekBar, setShowSeekBar] = useState(false);
     const [position, setPosition] = useState(0);
@@ -1289,18 +1251,16 @@ useEffect(() => {
       playerRef.current = player;
     }, [player]);
 
-    // Register player in global map and memory cache - NO PLAYBACK LOGIC HERE
+    // Register player in global map - NO CACHING, play directly from HLS
     useEffect(() => {
       if (player) {
         allPlayersRef.current.set(index, player);
-        // Add to memory cache for faster access
-        addToMemoryCache(item.id, player);
         
         return () => {
           allPlayersRef.current.delete(index);
         };
       }
-    }, [player, index, item.id, addToMemoryCache]);
+    }, [player, index]);
     
     // Get video dimensions (only for video posts)
     useEffect(() => {
@@ -1425,7 +1385,7 @@ useEffect(() => {
           // Ignore
         }
       }
-    }, [player, index, currentVideoIndex, isFocused, isPlaying, videoSourceState, hlsUrl, item.videoUrl, isImagePost]);
+    }, [player, index, currentVideoIndex, isFocused, videoSourceState, hlsUrl, item.videoUrl, isImagePost]);
 
     const togglePlayPause = () => {
       // Skip for image posts
@@ -1625,6 +1585,13 @@ useEffect(() => {
                 setVotesCount(formatNumber(responseData.data.votes));
               }
             }
+            // Update parent videoData to persist voted state
+            onVideoUpdate?.(item.id, { 
+              voted: true,
+              votes: responseData.data?.votes !== undefined ? formatNumber(responseData.data.votes) : item.votes,
+              saves: responseData.data?.saves !== undefined ? formatNumber(responseData.data.saves) : item.saves,
+              likes: responseData.data?.likes !== undefined ? formatNumber(responseData.data.likes) : item.likes,
+            });
           } else {
             // Revert on error
             console.log('[VOTE] Vote failed:', response.status);
@@ -1645,9 +1612,10 @@ useEffect(() => {
           if (response.ok) {
             const responseData = await response.json();
             console.log('[VOTE] Unvote response:', responseData);
-            // DELETE response format: { "status": "votes deleted" }
-            // If response has data object, update counts
+            // DELETE response format: { "status": "vote deleted", "data": { "likes": 0, "saves": 0, "votes": 1 } }
+            // Response always includes data object with updated counts
             if (responseData.data) {
+              // Update all counts from the response
               if (responseData.data.likes !== undefined) {
                 setLikesCount(formatNumber(responseData.data.likes));
               }
@@ -1657,12 +1625,14 @@ useEffect(() => {
               if (responseData.data.votes !== undefined) {
                 setVotesCount(formatNumber(responseData.data.votes));
               }
-            } else if (responseData.votes !== undefined) {
-              // Fallback: if votes count is directly in response
-              setVotesCount(formatNumber(responseData.votes));
+              // Update parent videoData to persist unvoted state with all updated counts
+              onVideoUpdate?.(item.id, { 
+                voted: false,
+                votes: formatNumber(responseData.data.votes),
+                saves: formatNumber(responseData.data.saves),
+                likes: formatNumber(responseData.data.likes),
+              });
             }
-            // Note: If response is just { "status": "votes deleted" }, 
-            // the vote state is already updated optimistically
           } else {
             // Revert on error
             console.log('[VOTE] Unvote failed:', response.status);
@@ -1703,23 +1673,34 @@ useEffect(() => {
             const responseData = await response.json();
             console.log('[SAVE] Save response:', responseData);
             // Update counts if response has data object
+            let updatedSaves = item.saves;
             if (responseData.data) {
               if (responseData.data.likes !== undefined) {
                 setLikesCount(formatNumber(responseData.data.likes));
               }
               if (responseData.data.saves !== undefined) {
                 setSavesCount(formatNumber(responseData.data.saves));
+                updatedSaves = formatNumber(responseData.data.saves);
               }
               if (responseData.data.votes !== undefined) {
                 setVotesCount(formatNumber(responseData.data.votes));
               }
             } else if (responseData.saves !== undefined) {
               setSavesCount(formatNumber(responseData.saves));
+              updatedSaves = formatNumber(responseData.saves);
             } else {
               // Fallback: increment saves count
               const currentCount = parseFormattedNumber(savesCount);
               setSavesCount(formatNumber(currentCount + 1));
+              updatedSaves = formatNumber(currentCount + 1);
             }
+            // Update parent videoData to persist saved state
+            onVideoUpdate?.(item.id, { 
+              saved: true,
+              saves: updatedSaves,
+              votes: responseData.data?.votes !== undefined ? formatNumber(responseData.data.votes) : item.votes,
+              likes: responseData.data?.likes !== undefined ? formatNumber(responseData.data.likes) : item.likes,
+            });
           } else {
             console.log('[SAVE] Save failed:', response.status);
             setIsBookmarked(!newBookmarkedState);
@@ -1738,12 +1719,14 @@ useEffect(() => {
             console.log('[SAVE] Unsave response:', responseData);
             // DELETE response format: { "status": "saves deleted" }
             // If response has data object, update counts
+            let updatedSaves = item.saves;
             if (responseData.data) {
               if (responseData.data.likes !== undefined) {
                 setLikesCount(formatNumber(responseData.data.likes));
               }
               if (responseData.data.saves !== undefined) {
                 setSavesCount(formatNumber(responseData.data.saves));
+                updatedSaves = formatNumber(responseData.data.saves);
               }
               if (responseData.data.votes !== undefined) {
                 setVotesCount(formatNumber(responseData.data.votes));
@@ -1751,14 +1734,23 @@ useEffect(() => {
             } else if (responseData.saves !== undefined) {
               // Fallback: if saves count is directly in response
               setSavesCount(formatNumber(responseData.saves));
+              updatedSaves = formatNumber(responseData.saves);
             } else {
               // If response is just { "status": "saves deleted" }, 
               // decrement count optimistically
               const currentCount = parseFormattedNumber(savesCount);
               if (currentCount > 0) {
                 setSavesCount(formatNumber(currentCount - 1));
+                updatedSaves = formatNumber(currentCount - 1);
               }
             }
+            // Update parent videoData to persist unsaved state
+            onVideoUpdate?.(item.id, { 
+              saved: false,
+              saves: updatedSaves,
+              votes: responseData.data?.votes !== undefined ? formatNumber(responseData.data.votes) : item.votes,
+              likes: responseData.data?.likes !== undefined ? formatNumber(responseData.data.likes) : item.likes,
+            });
           } else {
             console.log('[SAVE] Unsave failed:', response.status);
             setIsBookmarked(!newBookmarkedState);
@@ -2120,6 +2112,10 @@ useEffect(() => {
         touchStartY.current = null;
       }
     };
+    
+    // Handler refs removed - right sidebar removed from layout
+    
+    // NO CONTEXT UPDATES - removed to prevent infinite loops
 
     const containerHeight = height - navBarHeight;
 
@@ -2237,7 +2233,8 @@ useEffect(() => {
         </View>
 
         <View style={styles.overlay} pointerEvents="box-none">
-          <View style={[styles.rightSidebar, { bottom: navBarHeight - 40 }]} pointerEvents="auto">
+          {/* Right sidebar */}
+          <View style={[styles.rightSidebar, { bottom: navBarHeight }]}>
             <View style={styles.profileContainer}>
               <Pressable onPress={handleProfilePress}>
                 <View style={styles.profileImage}>
@@ -2255,7 +2252,7 @@ useEffect(() => {
                 </View>
               </Pressable>
               {/* Only show follow button if not followed and not current user's own post */}
-              {!item.followed && currentUserUsername && item.user_name !== currentUserUsername && (
+              {!item.followed && item.user_name && item.user_name !== currentUserUsername && (
                 <View style={styles.followButton}>
                   <Ionicons name="add" size={16} color="#fff" />
                 </View>
@@ -2286,7 +2283,7 @@ useEffect(() => {
                 onPress={handleBookmark}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               >
-                <FontAwesome 
+                <Ionicons 
                   name="bookmark" 
                   size={Platform.OS === 'android' ? 24 : 28} 
                   color={isBookmarked ? "#FFD700" : "#fff"} 
@@ -2299,79 +2296,9 @@ useEffect(() => {
                 onPress={() => setShowShareModal(true)}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               >
-                <Feather name="share" size={Platform.OS === 'android' ? 24 : 28} color="#fff" />
+                <Ionicons name="share" size={Platform.OS === 'android' ? 24 : 28} color="#fff" />
                 <Text style={styles.actionCount}>Share</Text>
               </Pressable>
-
-              <Pressable style={styles.musicButton}>
-                <View style={styles.musicDisc} />
-              </Pressable>
-            </View>
-          </View>
-
-          <View style={[styles.bottomContent, { bottom: navBarHeight - 40 }]} pointerEvents="box-none">
-            {/* Image indicator - positioned above username */}
-            {item.mediaType === 'image' && item.images && item.images.length > 1 && (
-              <View style={styles.imageIndicatorContainer}>
-                {item.images.map((_, idx) => (
-                  <View
-                    key={idx}
-                    style={[
-                      styles.imageIndicator,
-                      currentImageIndex === idx && styles.imageIndicatorActive,
-                    ]}
-                  />
-                ))}
-              </View>
-            )}
-            <View style={styles.userInfo}>
-              {/* Country flag above username */}
-              {item.countryFlag && (
-                <View style={styles.flagContainer}>
-                  <Text 
-                    style={styles.flagEmoji}
-                    allowFontScaling={false}
-                    adjustsFontSizeToFit={false}
-                  >
-                    {item.countryFlag}
-                  </Text>
-                </View>
-              )}
-              <Pressable onPress={handleProfilePress}>
-                <Text style={styles.username}>{item.username}</Text>
-              </Pressable>
-              <View style={styles.captionContainer}>
-                {!isCaptionExpanded ? (
-                  <View style={styles.captionRow}>
-                    <Text 
-                      style={styles.caption}
-                      numberOfLines={1}
-                      ellipsizeMode="tail"
-                    >
-                      {item.caption}
-                    </Text>
-                    {item.caption.length > 50 && (
-                      <Pressable onPress={() => setIsCaptionExpanded(true)} pointerEvents="auto">
-                        <Text style={styles.seeMoreText}> see more</Text>
-                      </Pressable>
-                    )}
-                  </View>
-                ) : (
-                  <View>
-                    <Text style={styles.caption}>
-                      {item.caption}
-                    </Text>
-                    <Pressable onPress={() => setIsCaptionExpanded(false)} pointerEvents="auto">
-                      <Text style={styles.seeMoreText}>see less</Text>
-                    </Pressable>
-                  </View>
-                )}
-              </View>
-              {item.categoryName && (
-                <View style={styles.categoryInfo}>
-                  <Text style={styles.categoryText}>{item.categoryName}</Text>
-                </View>
-              )}
             </View>
           </View>
         </View>
@@ -2866,15 +2793,183 @@ useEffect(() => {
     );
   };
 
+  // Note: Context is updated in onViewableItemsChanged when video index changes
+  
+  // Track last video ID we updated context for - prevents infinite loops
+  const lastContextVideoIdRef = useRef<string | null>(null);
+  const isUpdatingContextRef = useRef(false);
+  const contextUpdateTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastUpdateTimeRef = useRef<number>(0);
+  
+  // Store setCurrentVideoItem in a ref to avoid dependency issues
+  const setCurrentVideoItemRef = useRef(setCurrentVideoItem);
+  useEffect(() => {
+    setCurrentVideoItemRef.current = setCurrentVideoItem;
+  }, [setCurrentVideoItem]);
+  
   const onViewableItemsChanged = useRef(({ viewableItems }: any) => {
     if (viewableItems.length > 0 && isFocused) {
-      setCurrentVideoIndex(viewableItems[0].index);
+      const newIndex = viewableItems[0].index;
+      setCurrentVideoIndex(newIndex);
+      
+      // Update context ONLY when video index changes - use current data from videoData array
+      const currentItem = videoData[newIndex];
+      const now = Date.now();
+      
+      // Multiple guards to prevent infinite loops:
+      // 1. Video ID must be different
+      // 2. Not currently updating
+      // 3. At least 200ms since last update (rate limiting - reduced for better responsiveness)
+      if (currentItem && 
+          lastContextVideoIdRef.current !== currentItem.id && 
+          !isUpdatingContextRef.current &&
+          (now - lastUpdateTimeRef.current) > 200) {
+        
+        // Clear any pending update
+        if (contextUpdateTimeoutRef.current) {
+          clearTimeout(contextUpdateTimeoutRef.current);
+        }
+        
+        lastContextVideoIdRef.current = currentItem.id;
+        isUpdatingContextRef.current = true;
+        lastUpdateTimeRef.current = now;
+        
+        // Use a shorter timeout to batch updates and prevent rapid re-triggers
+        contextUpdateTimeoutRef.current = setTimeout(() => {
+          // Update context with data from videoData array (not from VideoItem state)
+          // This prevents infinite loops because we're not reading from VideoItem's changing state
+          setCurrentVideoItemRef.current({
+            id: currentItem.id,
+            username: currentItem.username,
+            caption: currentItem.caption,
+            countryFlag: currentItem.countryFlag,
+            categoryName: currentItem.categoryName,
+            userId: currentItem.userId,
+            mediaType: currentItem.mediaType,
+            images: currentItem.images,
+            currentImageIndex: 0,
+            profilePicture: currentItem.profilePicture,
+            followed: currentItem.followed,
+            user_name: currentItem.user_name,
+            votesCount: currentItem.votes,
+            savesCount: currentItem.saves,
+            comments: currentItem.comments,
+            isVoted: currentItem.voted,
+            isBookmarked: currentItem.saved,
+          });
+          
+          // Reset flag after a delay to allow React to finish rendering
+          setTimeout(() => {
+            isUpdatingContextRef.current = false;
+          }, 200);
+        }, 200);
+      }
     }
   }).current;
 
   const viewabilityConfig = useMemo(() => ({
     itemVisiblePercentThreshold: 80
   }), []);
+
+  // Update context when videoData loads or currentVideoIndex changes (initial load)
+  useEffect(() => {
+    if (videoData.length > 0 && currentVideoIndex >= 0 && currentVideoIndex < videoData.length && isFocused) {
+      const currentItem = videoData[currentVideoIndex];
+      const now = Date.now();
+      
+      // For initial load, skip rate limiting - only check if ID is different
+      if (currentItem && lastContextVideoIdRef.current !== currentItem.id && !isUpdatingContextRef.current) {
+        // Clear any pending update
+        if (contextUpdateTimeoutRef.current) {
+          clearTimeout(contextUpdateTimeoutRef.current);
+        }
+        
+        lastContextVideoIdRef.current = currentItem.id;
+        isUpdatingContextRef.current = true;
+        lastUpdateTimeRef.current = now;
+        
+        // Immediate update for initial load (no delay)
+        setCurrentVideoItemRef.current({
+          id: currentItem.id,
+          username: currentItem.username,
+          caption: currentItem.caption,
+          countryFlag: currentItem.countryFlag,
+          categoryName: currentItem.categoryName,
+          userId: currentItem.userId,
+          mediaType: currentItem.mediaType,
+          images: currentItem.images,
+          currentImageIndex: 0,
+          profilePicture: currentItem.profilePicture,
+          followed: currentItem.followed,
+          user_name: currentItem.user_name,
+          votesCount: currentItem.votes,
+          savesCount: currentItem.saves,
+          comments: currentItem.comments,
+          isVoted: currentItem.voted,
+          isBookmarked: currentItem.saved,
+        });
+        
+        // Reset flag after a delay
+        setTimeout(() => {
+          isUpdatingContextRef.current = false;
+        }, 100);
+      }
+    }
+  }, [videoData.length, currentVideoIndex, isFocused]);
+
+  // Force context update when screen regains focus (e.g., navigating back from profile)
+  useFocusEffect(
+    useCallback(() => {
+      // When screen gains focus, update context for current video
+      // Add a small delay to ensure videoData is ready
+      const updateContextOnFocus = setTimeout(() => {
+        if (videoData.length > 0 && currentVideoIndex >= 0 && currentVideoIndex < videoData.length) {
+          const currentItem = videoData[currentVideoIndex];
+          if (currentItem && !isUpdatingContextRef.current) {
+            // Clear any pending update
+            if (contextUpdateTimeoutRef.current) {
+              clearTimeout(contextUpdateTimeoutRef.current);
+            }
+            
+            // Force update even if ID is the same (screen regained focus)
+            lastContextVideoIdRef.current = currentItem.id;
+            isUpdatingContextRef.current = true;
+            lastUpdateTimeRef.current = Date.now();
+            
+            // Immediate update when regaining focus
+            setCurrentVideoItemRef.current({
+              id: currentItem.id,
+              username: currentItem.username,
+              caption: currentItem.caption,
+              countryFlag: currentItem.countryFlag,
+              categoryName: currentItem.categoryName,
+              userId: currentItem.userId,
+              mediaType: currentItem.mediaType,
+              images: currentItem.images,
+              currentImageIndex: 0,
+              profilePicture: currentItem.profilePicture,
+              followed: currentItem.followed,
+              user_name: currentItem.user_name,
+              votesCount: currentItem.votes,
+              savesCount: currentItem.saves,
+              comments: currentItem.comments,
+              isVoted: currentItem.voted,
+              isBookmarked: currentItem.saved,
+            });
+            
+            // Reset flag after a delay
+            setTimeout(() => {
+              isUpdatingContextRef.current = false;
+            }, 100);
+          }
+        }
+      }, 100); // Small delay to ensure data is ready
+      
+      return () => {
+        clearTimeout(updateContextOnFocus);
+      };
+    }, [videoData, currentVideoIndex])
+  );
 
   // Memoize upload status to prevent unnecessary re-renders
   const memoizedUploadStatus = useMemo(() => uploadStatus, [uploadStatus.status, uploadStatus.message]);
@@ -2929,7 +3024,7 @@ useEffect(() => {
                 item={item} 
                 index={index} 
                 navBarHeight={navBarHeight}
-                addToMemoryCache={addToMemoryCache}
+                onVideoUpdate={updateVideoData}
               />
             )}
             keyExtractor={(item, index) => `${item.id}-${index}`}
@@ -3255,24 +3350,7 @@ const styles = StyleSheet.create({
   },
   voteTextActive: {
     color: '#20D5EC',
-  },  
-  musicButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginTop: 10,
-    top: Platform.OS === 'android' ? -20 : 0
-  },
-  musicDisc: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 2,
-    borderColor: '#fff',
-  },
+  }, 
   bottomContent: {
     position: 'absolute',
     left: 12,

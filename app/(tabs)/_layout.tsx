@@ -1,12 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Tabs, usePathname, useRouter, useSegments } from 'expo-router';
-import { useEffect, useRef } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { HapticTab } from '@/components/haptic-tab';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useRefresh } from '@/contexts/RefreshContext';
+import { useVideo } from '@/contexts/VideoContext';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 
 function CreateTabButton(props: any) {
@@ -38,16 +39,13 @@ function HomeTabButton(props: any) {
     const currentPathname = pathname || lastPathnameRef.current;
     
     // Check if we're on the home/index page using multiple methods
+    const currentPathnameStr = String(currentPathname);
     const isOnHomePage = 
-      currentPathname === '/(tabs)/index' || 
-      currentPathname === '/(tabs)' ||
-      currentPathname === '/' ||
-      currentPathname?.includes('/(tabs)/index') ||
-      currentPathname?.endsWith('/index') ||
+      currentPathnameStr.includes('index') || 
+      currentPathnameStr === '/(tabs)' ||
+      currentPathnameStr === '/' ||
       (segments.length === 1 && segments[0] === '(tabs)') ||
-      (segments.length === 2 && segments[0] === '(tabs)' && segments[1] === 'index') ||
-      (segments.length === 0) ||
-      (segments.length === 1 && segments[0] === 'index');
+      (segments.length === 2 && segments[0] === '(tabs)' && String(segments[1]) === 'index');
     
     console.log('HomeTabButton pressed - pathname:', currentPathname, 'segments:', segments, 'isOnHomePage:', isOnHomePage);
     
@@ -78,8 +76,45 @@ export default function TabLayout() {
   const colorScheme = useColorScheme();
   const insets = useSafeAreaInsets();
   const { isRefreshing } = useRefresh();
+  const { currentVideoItem, setCurrentVideoItem, isCaptionExpanded, setIsCaptionExpanded } = useVideo();
+  const pathname = usePathname();
+  const segments = useSegments();
+  const router = useRouter();
+  const [currentImageIndex, setCurrentImageIndex] = useState(0);
+  
+  // Check if we're on the home screen
+  const pathnameStr = String(pathname);
+  const isOnHomeScreen = pathnameStr.includes('index') || 
+                         pathnameStr === '/(tabs)' ||
+                         pathnameStr === '/' ||
+      (segments.length === 1 && segments[0] === '(tabs)') ||
+      (segments.length === 2 && segments[0] === '(tabs)' && String(segments[1]) === 'index');
+  
+  // Clear current video item when leaving home screen
+  useEffect(() => {
+    if (!isOnHomeScreen && currentVideoItem) {
+      setCurrentVideoItem(null);
+    }
+  }, [isOnHomeScreen, currentVideoItem, setCurrentVideoItem]);
+
+  const handleProfilePress = () => {
+    if (currentVideoItem) {
+      router.push({
+        pathname: '/user-profile',
+        params: { userId: currentVideoItem.userId, username: currentVideoItem.username }
+      });
+    }
+  };
+
+  const tabBarHeight = Platform.OS === 'ios' ? 60 + insets.bottom : 60 + insets.bottom;
+  
+  // Debug logging
+  useEffect(() => {
+    console.log('TabLayout - isOnHomeScreen:', isOnHomeScreen, 'currentVideoItem:', currentVideoItem ? 'exists' : 'null', 'pathname:', pathnameStr);
+  }, [isOnHomeScreen, currentVideoItem, pathnameStr]);
 
   return (
+    <View style={{ flex: 1 }}>
     <Tabs
       screenOptions={{
         tabBarActiveTintColor: '#fff',
@@ -149,6 +184,78 @@ export default function TabLayout() {
         }}
       />
     </Tabs>
+    
+    {/* Bottom Content Overlay - Only show on home screen */}
+    {isOnHomeScreen && currentVideoItem && (
+      <View style={[styles.bottomContentOverlay, { bottom: tabBarHeight }]} pointerEvents="box-none">
+        {/* Image indicator - positioned above username */}
+        {currentVideoItem.mediaType === 'image' && currentVideoItem.images && currentVideoItem.images.length > 1 && (
+          <View style={styles.imageIndicatorContainer}>
+            {currentVideoItem.images.map((_, idx) => (
+              <View
+                key={idx}
+                style={[
+                  styles.imageIndicator,
+                  currentImageIndex === idx && styles.imageIndicatorActive,
+                ]}
+              />
+            ))}
+          </View>
+        )}
+        <View style={styles.userInfo}>
+          {/* Country flag above username */}
+          {currentVideoItem.countryFlag && (
+            <View style={styles.flagContainer}>
+              <Text 
+                style={styles.flagEmoji}
+                allowFontScaling={false}
+                adjustsFontSizeToFit={false}
+              >
+                {currentVideoItem.countryFlag}
+              </Text>
+            </View>
+          )}
+          <Pressable onPress={handleProfilePress}>
+            <Text style={styles.username}>{currentVideoItem.username}</Text>
+          </Pressable>
+          <View style={styles.captionContainer}>
+            {!isCaptionExpanded ? (
+              <View style={styles.captionRow}>
+                <Text 
+                  style={styles.caption}
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                >
+                  {currentVideoItem.caption}
+                </Text>
+                {currentVideoItem.caption.length > 50 && (
+                  <Pressable onPress={() => setIsCaptionExpanded(true)} pointerEvents="auto">
+                    <Text style={styles.seeMoreText}> see more</Text>
+                  </Pressable>
+                )}
+              </View>
+            ) : (
+              <View>
+                <Text style={styles.caption}>
+                  {currentVideoItem.caption}
+                </Text>
+                <Pressable onPress={() => setIsCaptionExpanded(false)} pointerEvents="auto">
+                  <Text style={styles.seeMoreText}>see less</Text>
+                </Pressable>
+              </View>
+            )}
+          </View>
+          {currentVideoItem.categoryName && (
+            <View style={styles.categoryInfo}>
+              <Text style={styles.categoryText}>{currentVideoItem.categoryName}</Text>
+            </View>
+          )}
+        </View>
+      </View>
+    )}
+    
+    {/* Right Sidebar removed to prevent infinite loops */}
+    </View>
   );
 }
 
@@ -194,5 +301,164 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  bottomContentOverlay: {
+    position: 'absolute',
+    left: 12,
+    right: 80,
+    zIndex: 9999,
+    paddingBottom: Platform.OS === 'android' ? 20 : 0,
+  },
+  userInfo: {
+    marginBottom: 0,
+  },
+  flagContainer: {
+    width: Platform.OS === 'android' ? 32 : 28,
+    height: Platform.OS === 'android' ? 32 : 28,
+    borderRadius: Platform.OS === 'android' ? 16 : 14,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: Platform.OS === 'android' ? 8 : 6,
+  },
+  flagEmoji: {
+    fontSize: Platform.OS === 'android' ? 18 : 14,
+    textAlign: 'center',
+    includeFontPadding: false,
+    textAlignVertical: 'center',
+  },
+  username: {
+    color: '#fff',
+    fontSize: Platform.OS === 'android' ? 14 : 16,
+    fontWeight: 'bold',
+    marginBottom: Platform.OS === 'android' ? 4 : 6,
+  },
+  captionContainer: {
+    marginBottom: Platform.OS === 'android' ? 4 : 6,
+  },
+  captionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+  },
+  caption: {
+    color: '#fff',
+    fontSize: Platform.OS === 'android' ? 12 : 14,
+    lineHeight: Platform.OS === 'android' ? 16 : 18,
+    flexShrink: 1,
+  },
+  seeMoreText: {
+    color: '#fff',
+    fontSize: Platform.OS === 'android' ? 12 : 14,
+    fontWeight: '600',
+    opacity: 0.8,
+  },
+  categoryInfo: {
+    backgroundColor: 'rgba(255, 255, 255, 0.3)',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 4,
+    alignSelf: 'flex-start',
+    marginTop: 4,
+  },
+  categoryText: {
+    color: '#fff',
+    fontSize: Platform.OS === 'android' ? 11 : 12,
+    fontWeight: '600',
+  },
+  imageIndicatorContainer: {
+    marginBottom: 8,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 6,
+  },
+  imageIndicator: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: 'rgba(255, 255, 255, 0.4)',
+  },
+  imageIndicatorActive: {
+    backgroundColor: '#fff',
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  rightSidebarOverlay: {
+    position: 'absolute',
+    right: 0,
+    alignItems: 'center',
+    zIndex: 9999,
+  },
+  profileContainer: {
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  profileImage: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 2,
+    borderColor: '#fff',
+    marginBottom: 8,
+  },
+  followButton: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: '#20D5EC',
+    justifyContent: 'center',
+    alignItems: 'center',
+    position: 'absolute',
+    bottom: -4,
+    alignSelf: 'center',
+  },
+  actionButtons: {
+    alignItems: 'center',
+  },
+  actionButton: {
+    alignItems: 'center',
+    marginBottom: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    minWidth: 48,
+    minHeight: 48,
+    justifyContent: 'center',
+  },
+  actionCount: {
+    color: '#fff',
+    fontSize: Platform.OS === 'android' ? 10 : 12,
+    marginTop: Platform.OS === 'android' ? 2 : 4,
+    fontWeight: '600',
+  },
+  voteText: {
+    color: '#fff',
+    fontSize: Platform.OS === 'android' ? 16 : 18,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+  },
+  voteTextActive: {
+    color: '#20D5EC',
+  },
+  musicButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 10,
+    top: Platform.OS === 'android' ? -20 : 0
+  },
+  musicDisc: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: '#fff',
   },
 });

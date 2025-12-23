@@ -565,21 +565,20 @@ export default function CategoryVideosScreen() {
           if (response.ok) {
             const responseData = await response.json();
             console.log('[VOTE] Unvote response:', responseData);
-            // DELETE response format: { "status": "votes deleted" }
-            // If response has data object, update counts
+            // DELETE response format: { "status": "vote deleted", "data": { "likes": 0, "saves": 0, "votes": 1 } }
+            // Response always includes data object with updated counts
             if (responseData.data) {
+              // Update all counts from the response
+              if (responseData.data.likes !== undefined) {
+                // Note: category-videos doesn't track likes, but we can store it if needed
+              }
               if (responseData.data.saves !== undefined) {
                 setSaves(formatNumber(responseData.data.saves));
               }
               if (responseData.data.votes !== undefined) {
                 setVotes(formatNumber(responseData.data.votes));
               }
-            } else if (responseData.votes !== undefined) {
-              // Fallback: if votes count is directly in response
-              setVotes(formatNumber(responseData.votes));
             }
-            // Note: If response is just { "status": "votes deleted" }, 
-            // the vote state is already updated optimistically
           } else {
             // Revert on error
             console.log('[VOTE] Unvote failed:', response.status);
