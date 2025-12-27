@@ -7,9 +7,6 @@ interface VideoItemData {
   countryFlag?: string;
   categoryName?: string;
   userId: string;
-  mediaType?: 'image' | 'video';
-  images?: string[];
-  currentImageIndex?: number;
   profilePicture?: string;
   followed?: boolean;
   user_name?: string;

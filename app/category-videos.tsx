@@ -89,11 +89,6 @@ interface PostCategoryInfo {
   name: string;
 }
 
-interface PostImage {
-  base: string;
-  thumbnail: string;
-}
-
 interface Post {
   id: number;
   description: string;
@@ -111,7 +106,6 @@ interface Post {
   source_media: string | null;
   hls_media: string | null;
   thumbnail: string | null;
-  images?: PostImage[] | null;
   user_info: PostUserInfo;
   category_info: PostCategoryInfo;
   created_at: string;
@@ -126,11 +120,9 @@ interface PostsResponse {
 interface VideoItem {
   id: string;
   userId: string;
-  mediaType: 'video' | 'image';
   videoUrl?: string;
   hlsUrl?: string;
   mp4Url?: string;
-  images?: string[];
   username: string;
   user_name: string;
   caption: string;
@@ -239,67 +231,43 @@ export default function CategoryVideosScreen() {
             },
           });
 
-      const data: PostsResponse = await response.json();
+      let data: PostsResponse;
+      try {
+        data = await response.json();
+      } catch (jsonError) {
+        console.error('[CATEGORY-VIDEOS] Error parsing JSON:', jsonError);
+        throw new Error('Failed to parse response');
+      }
 
       if (response.ok && data.data) {
         const mappedVideos: VideoItem[] = data.data.map((post) => {
-          const isImagePost = post.images && post.images.length > 0;
+          const hlsUrl = post.hls_media ? buildStorageUrl(post.hls_media) : null;
+          const mp4Url = post.source_media ? buildStorageUrl(post.source_media) : null;
+          const videoUrl = hlsUrl || mp4Url || '';
           
-          if (isImagePost) {
-            const imageUrls = post.images!.map(img => buildStorageUrl(img.base.trim()));
-            
-            return {
-              id: post.id.toString(),
-              userId: post.user_id.toString(),
-              videoUrl: '',
-              username: `@${post.user_info.user_name}`,
-              user_name: post.user_info.user_name,
-              caption: post.description || '',
-              likes: formatNumber(post.likes),
-              comments: formatNumber(post.comments),
-              saves: formatNumber(post.saves),
-              votes: formatNumber(post.votes),
-              music: 'Original Sound',
-              profilePicture: post.user_info.profile_picture ? buildStorageUrl(post.user_info.profile_picture) : undefined,
-              liked: post.liked || false,
-              saved: post.saved || false,
-              voted: post.voted || false,
-              followed: post.followed || false,
-              mediaType: 'image' as const,
-              images: imageUrls,
-              countryFlag: getCountryFlag(post.user_info.country),
-              categoryName: post.category_info.name,
-            };
-          } else {
-            const hlsUrl = post.hls_media ? buildStorageUrl(post.hls_media) : null;
-            const mp4Url = post.source_media ? buildStorageUrl(post.source_media) : null;
-            const videoUrl = hlsUrl || mp4Url || '';
-            
-            return {
-              id: post.id.toString(),
-              userId: post.user_id.toString(),
-              videoUrl: videoUrl,
-              hlsUrl: hlsUrl || undefined,
-              mp4Url: mp4Url || undefined,
-              username: `@${post.user_info.user_name}`,
-              user_name: post.user_info.user_name,
-              caption: post.description || '',
-              likes: formatNumber(post.likes),
-              comments: formatNumber(post.comments),
-              saves: formatNumber(post.saves),
-              votes: formatNumber(post.votes),
-              music: 'Original Sound',
-              profilePicture: post.user_info.profile_picture ? buildStorageUrl(post.user_info.profile_picture) : undefined,
-              liked: post.liked || false,
-              saved: post.saved || false,
-              voted: post.voted || false,
-              followed: post.followed || false,
-              mediaType: 'video' as const,
-              countryFlag: getCountryFlag(post.user_info.country),
-              categoryName: post.category_info.name,
-              sourceMediaUrl: post.source_media ? convertGsUrlToHttps(buildStorageUrl(post.source_media)) : undefined,
-            };
-          }
+          return {
+            id: post.id.toString(),
+            userId: post.user_id.toString(),
+            videoUrl: videoUrl,
+            hlsUrl: hlsUrl || undefined,
+            mp4Url: mp4Url || undefined,
+            username: `@${post.user_info.user_name}`,
+            user_name: post.user_info.user_name,
+            caption: post.description || '',
+            likes: formatNumber(post.likes),
+            comments: formatNumber(post.comments),
+            saves: formatNumber(post.saves),
+            votes: formatNumber(post.votes),
+            music: 'Original Sound',
+            profilePicture: post.user_info.profile_picture ? buildStorageUrl(post.user_info.profile_picture) : undefined,
+            liked: post.liked || false,
+            saved: post.saved || false,
+            voted: post.voted || false,
+            followed: post.followed || false,
+            countryFlag: getCountryFlag(post.user_info.country),
+            categoryName: post.category_info.name,
+            sourceMediaUrl: post.source_media ? convertGsUrlToHttps(buildStorageUrl(post.source_media)) : undefined,
+          };
         });
 
         if (append) {
@@ -339,75 +307,92 @@ export default function CategoryVideosScreen() {
     const [isLoadingComments, setIsLoadingComments] = useState(false);
     const [commentText, setCommentText] = useState('');
     const [isPostingComment, setIsPostingComment] = useState(false);
-    const [currentImageIndex, setCurrentImageIndex] = useState(0);
-    const imageCarouselRef = useRef<FlatList>(null);
-    const imageScrollStartX = useRef<number | null>(null);
     const [showShareModal, setShowShareModal] = useState(false);
     const [isDownloading, setIsDownloading] = useState(false);
     
-    const isImagePost = item.mediaType === 'image';
-    const videoSource = useRef<string>(item.videoUrl || '');
-    const player = !isImagePost ? useVideoPlayer(videoSource.current || '', (player) => {
-      player.loop = true;
-      player.muted = false;
-    }) : null;
+    // Initialize video source - use HLS URL if available
+    const hlsUrl = item.hlsUrl ? convertGsUrlToHttps(item.hlsUrl) : null;
+    const mp4Url = item.mp4Url ? convertGsUrlToHttps(item.mp4Url) : null;
+    const videoUrl = item.videoUrl ? convertGsUrlToHttps(item.videoUrl) : null;
+    const playerSource = hlsUrl || mp4Url || videoUrl || '';
+    
+    const player = useVideoPlayer(playerSource, (player) => {
+      if (player) {
+        player.loop = true;
+        player.muted = false;
+      }
+    });
+    
+    // Store player in ref for safe access
+    const playerRef = useRef(player);
+    useEffect(() => {
+      playerRef.current = player;
+    }, [player]);
 
     // Video container should fill the entire screen minus header
     const containerHeight = height - headerHeight;
 
     // Handle play/pause based on focus
     useEffect(() => {
-      if (!isImagePost && player) {
-        try {
-          if (isFocused && index === currentVideoIndex) {
-            player.play();
-            setIsPlaying(true);
-          } else {
-            player.pause();
-            setIsPlaying(false);
-          }
-        } catch (error) {
-          // Player might be released, ignore
-          console.error('[CATEGORY-VIDEOS] Player error:', error);
+      if (!player) return;
+      
+      const isActive = isFocused && index === currentVideoIndex;
+      
+      // Check if player is still valid before using it
+      if (typeof player.play !== 'function' || typeof player.pause !== 'function') {
+        return;
+      }
+      
+      try {
+        if (isActive) {
+          player.muted = false;
+          player.play();
+          setIsPlaying(true);
+        } else {
+          player.pause();
+          setIsPlaying(false);
         }
+      } catch (error) {
+        // Player might be released, ignore
+        console.error('[CATEGORY-VIDEOS] Player error:', error);
       }
       
       return () => {
-        // Cleanup: pause player when component unmounts
+        // Cleanup: pause player when component unmounts or becomes inactive
         try {
-          if (!isImagePost && player) {
-            player.pause();
+          const currentPlayer = playerRef.current;
+          if (currentPlayer && typeof currentPlayer.pause === 'function') {
+            currentPlayer.pause();
           }
         } catch (error) {
           // Player already released, ignore
         }
       };
-    }, [isFocused, currentVideoIndex, index, player, isImagePost]);
+    }, [isFocused, currentVideoIndex, index, player]);
 
     const togglePlayPause = () => {
-      if (!isImagePost && player) {
-        try {
-          // Check if player is still valid before using it
-          if (!player || typeof player.play !== 'function') {
-            return;
-          }
-          
-          // On Android, check player state directly for more reliable behavior
-          const currentlyPlaying = Platform.OS === 'android' 
-            ? player.playing 
-            : isPlaying;
-          
-          if (currentlyPlaying) {
-            player.pause();
-            setIsPlaying(false);
-          } else {
-            player.play();
-            setIsPlaying(true);
-          }
-        } catch (error) {
-          // Player might be released, ignore
-          console.error('[CATEGORY-VIDEOS] Toggle play/pause error:', error);
+      try {
+        const currentPlayer = playerRef.current;
+        if (!currentPlayer || typeof currentPlayer.play !== 'function') {
+          return;
         }
+        
+        // On Android, check player state directly for more reliable behavior
+        const currentlyPlaying = Platform.OS === 'android' 
+          ? currentPlayer.playing 
+          : isPlaying;
+        
+        if (currentlyPlaying) {
+          currentPlayer.pause();
+          setIsPlaying(false);
+        } else {
+          currentPlayer.muted = false;
+          currentPlayer.play();
+          setIsPlaying(true);
+        }
+      } catch (error) {
+        // Player might be released, ignore
+        console.error('[CATEGORY-VIDEOS] Toggle play/pause error:', error);
       }
     };
 
@@ -422,7 +407,18 @@ export default function CategoryVideosScreen() {
       try {
         const token = await AsyncStorage.getItem('accessToken');
         if (!token) {
-          router.replace('/auth/sign_in');
+          setTimeout(() => {
+            try {
+              router.replace('/auth/sign_in');
+            } catch (navError) {
+              console.error('[CATEGORY-VIDEOS] Navigation error:', navError);
+              try {
+                router.push('/auth/sign_in');
+              } catch (pushError) {
+                console.error('[CATEGORY-VIDEOS] Push navigation also failed:', pushError);
+              }
+            }
+          }, 100);
           return;
         }
 
@@ -442,7 +438,14 @@ export default function CategoryVideosScreen() {
           });
 
           if (response.ok) {
-            const responseData = await response.json();
+            let responseData;
+            try {
+              responseData = await response.json();
+            } catch (jsonError) {
+              console.error('[CATEGORY-VIDEOS] Error parsing save response:', jsonError);
+              setIsSaved(!newBookmarkedState);
+              return;
+            }
             console.log('[SAVE] Save response:', responseData);
             // Update counts if response has data object
             if (responseData.data) {
@@ -473,7 +476,14 @@ export default function CategoryVideosScreen() {
           });
 
           if (response.ok) {
-            const responseData = await response.json();
+            let responseData;
+            try {
+              responseData = await response.json();
+            } catch (jsonError) {
+              console.error('[CATEGORY-VIDEOS] Error parsing unsave response:', jsonError);
+              setIsSaved(!newBookmarkedState);
+              return;
+            }
             console.log('[SAVE] Unsave response:', responseData);
             // DELETE response format: { "status": "saves deleted" }
             // If response has data object, update counts
@@ -509,7 +519,18 @@ export default function CategoryVideosScreen() {
       try {
         const token = await AsyncStorage.getItem('accessToken');
         if (!token) {
-          router.replace('/auth/sign_in');
+          setTimeout(() => {
+            try {
+              router.replace('/auth/sign_in');
+            } catch (navError) {
+              console.error('[CATEGORY-VIDEOS] Navigation error:', navError);
+              try {
+                router.push('/auth/sign_in');
+              } catch (pushError) {
+                console.error('[CATEGORY-VIDEOS] Push navigation also failed:', pushError);
+              }
+            }
+          }, 100);
           return;
         }
 
@@ -533,7 +554,14 @@ export default function CategoryVideosScreen() {
           );
 
           if (response.ok) {
-            const responseData = await response.json();
+            let responseData;
+            try {
+              responseData = await response.json();
+            } catch (jsonError) {
+              console.error('[CATEGORY-VIDEOS] Error parsing vote response:', jsonError);
+              setIsVoted(!newVotedState);
+              return;
+            }
             console.log('[VOTE] Vote response:', responseData);
             // New response format: { status: "voted succesfully", data: { likes, saves, votes } }
             if (responseData.data) {
@@ -563,7 +591,14 @@ export default function CategoryVideosScreen() {
           );
 
           if (response.ok) {
-            const responseData = await response.json();
+            let responseData;
+            try {
+              responseData = await response.json();
+            } catch (jsonError) {
+              console.error('[CATEGORY-VIDEOS] Error parsing unvote response:', jsonError);
+              setIsVoted(!newVotedState);
+              return;
+            }
             console.log('[VOTE] Unvote response:', responseData);
             // DELETE response format: { "status": "vote deleted", "data": { "likes": 0, "saves": 0, "votes": 1 } }
             // Response always includes data object with updated counts
@@ -619,11 +654,15 @@ export default function CategoryVideosScreen() {
             });
 
         if (response.ok) {
-          const data = await response.json();
-          if (append) {
-            setComments(prev => [...prev, ...data.data]);
-          } else {
-            setComments(data.data);
+          try {
+            const data = await response.json();
+            if (append) {
+              setComments(prev => [...prev, ...data.data]);
+            } else {
+              setComments(data.data);
+            }
+          } catch (jsonError) {
+            console.error('[CATEGORY-VIDEOS] Error parsing comments JSON:', jsonError);
           }
         }
       } catch (error) {
@@ -637,7 +676,18 @@ export default function CategoryVideosScreen() {
       try {
         const token = await AsyncStorage.getItem('accessToken');
         if (!token) {
-          router.replace('/auth/sign_in');
+          setTimeout(() => {
+            try {
+              router.replace('/auth/sign_in');
+            } catch (navError) {
+              console.error('[CATEGORY-VIDEOS] Navigation error:', navError);
+              try {
+                router.push('/auth/sign_in');
+              } catch (pushError) {
+                console.error('[CATEGORY-VIDEOS] Push navigation also failed:', pushError);
+              }
+            }
+          }, 100);
           return;
         }
         setShowComments(true);
@@ -646,7 +696,18 @@ export default function CategoryVideosScreen() {
         }
       } catch (error) {
         console.error('[CATEGORY-VIDEOS] Error checking token for comments:', error);
-        router.replace('/auth/sign_in');
+        setTimeout(() => {
+          try {
+            router.replace('/auth/sign_in');
+          } catch (navError) {
+            console.error('[CATEGORY-VIDEOS] Navigation error:', navError);
+            try {
+              router.push('/auth/sign_in');
+            } catch (pushError) {
+              console.error('[CATEGORY-VIDEOS] Push navigation also failed:', pushError);
+            }
+          }
+        }, 100);
       }
     };
 
@@ -660,7 +721,18 @@ export default function CategoryVideosScreen() {
         const token = await AsyncStorage.getItem('accessToken');
         if (!token) {
           setIsPostingComment(false);
-          router.replace('/auth/sign_in');
+          setTimeout(() => {
+            try {
+              router.replace('/auth/sign_in');
+            } catch (navError) {
+              console.error('[CATEGORY-VIDEOS] Navigation error:', navError);
+              try {
+                router.push('/auth/sign_in');
+              } catch (pushError) {
+                console.error('[CATEGORY-VIDEOS] Push navigation also failed:', pushError);
+              }
+            }
+          }, 100);
           return;
         }
 
@@ -723,7 +795,7 @@ export default function CategoryVideosScreen() {
           // It's a tap - toggle play/pause
           // On Android, onPress might not fire reliably with touch handlers,
           // so we manually trigger it for taps
-          if (Platform.OS === 'android' && !isImagePost) {
+          if (Platform.OS === 'android') {
             togglePlayPause();
           }
         }
@@ -738,98 +810,33 @@ export default function CategoryVideosScreen() {
         style={[styles.videoContainer, { height: containerHeight }]}
       >
         <Pressable
-          onPress={isImagePost ? undefined : togglePlayPause}
-          onTouchStart={isImagePost ? undefined : handleTouchStart}
-          onTouchEnd={isImagePost ? undefined : handleTouchEnd}
+          onPress={togglePlayPause}
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
           style={StyleSheet.absoluteFill}
           android_ripple={null}
           delayLongPress={800}
         >
             <View style={styles.videoWrapper} pointerEvents="box-none">
-              {isImagePost && item.images && item.images.length > 0 ? (
-                <View style={styles.imageCarouselContainer}>
-                  <FlatList
-                    ref={imageCarouselRef}
-                    data={item.images}
-                    horizontal
-                    pagingEnabled
-                    showsHorizontalScrollIndicator={false}
-                    keyExtractor={(img, idx) => `${item.id}-img-${idx}`}
-                    onScroll={(event) => {
-                      const offsetX = event.nativeEvent.contentOffset.x;
-                      const index = Math.round(offsetX / width);
-                      setCurrentImageIndex(index);
-                    }}
-                    scrollEventThrottle={16}
-                    onScrollBeginDrag={(e) => {
-                      imageScrollStartX.current = e.nativeEvent.contentOffset.x;
-                    }}
-                    onScrollEndDrag={(e) => {
-                      if (imageScrollStartX.current !== null && item.images) {
-                        const scrollEndX = e.nativeEvent.contentOffset.x;
-                        const scrollStartIndex = Math.round(imageScrollStartX.current / width);
-                        const scrollEndIndex = Math.round(scrollEndX / width);
-                        
-                        if (scrollStartIndex === scrollEndIndex) {
-                          if (scrollStartIndex === item.images.length - 1) {
-                            const scrollDiff = scrollEndX - imageScrollStartX.current;
-                            if (scrollDiff < -30) {
-                              handleProfilePress();
-                            }
-                          } else if (scrollStartIndex === 0) {
-                            const scrollDiff = scrollEndX - imageScrollStartX.current;
-                            if (scrollDiff > 30) {
-                              handleProfilePress();
-                            }
-                          }
-                        }
-                        
-                        imageScrollStartX.current = null;
-                      }
-                    }}
-                    onMomentumScrollEnd={(e) => {
-                      const offsetX = e.nativeEvent.contentOffset.x;
-                      const index = Math.round(offsetX / width);
-                      setCurrentImageIndex(index);
-                    }}
-                    renderItem={({ item: imageUrl }) => (
-                      <View style={styles.imageSlide}>
-                        <Image
-                          source={{ uri: imageUrl }}
-                          style={styles.carouselImage}
-                          resizeMode="contain"
-                        />
-                      </View>
-                    )}
-                    getItemLayout={(data, index) => ({
-                      length: width,
-                      offset: width * index,
-                      index,
-                    })}
-                  />
-                </View>
+              {playerSource && player && typeof player.play === 'function' && typeof player.pause === 'function' ? (
+                <VideoView
+                  key={`video-${item.id}-${index}`}
+                  player={player}
+                  style={styles.video}
+                  contentFit="cover"
+                  nativeControls={false}
+                  allowsFullscreen={false}
+                  allowsPictureInPicture={false}
+                  pointerEvents="none"
+                />
               ) : (
-                <>
-                  {videoSource.current && player && typeof player.play === 'function' ? (
-                    <VideoView
-                      player={player}
-                      style={styles.video}
-                      contentFit="cover"
-                      nativeControls={false}
-                      allowsFullscreen={false}
-                      allowsPictureInPicture={false}
-                      pointerEvents="none"
-                    />
-                  ) : (
-                    <View style={styles.video} />
-                  )}
+                <View style={styles.video} />
+              )}
 
-                  {!isPlaying && (
-                    <View style={styles.playIconOverlay} pointerEvents="none">
-                      <Ionicons name="play" size={80} color="rgba(255,255,255,0.9)" />
-                    </View>
-                  )}
-                </>
+              {!isPlaying && (
+                <View style={styles.playIconOverlay} pointerEvents="none">
+                  <Ionicons name="play" size={80} color="rgba(255,255,255,0.9)" />
+                </View>
               )}
             </View>
 
@@ -906,20 +913,6 @@ export default function CategoryVideosScreen() {
               </View>
 
               <View style={[styles.bottomContent, { bottom: bottomNavBarHeight - 40 }]} pointerEvents="box-none">
-                {/* Image indicator - positioned above username */}
-                {isImagePost && item.images && item.images.length > 1 && (
-                  <View style={styles.imageIndicatorContainer}>
-                    {item.images.map((_, idx) => (
-                      <View
-                        key={idx}
-                        style={[
-                          styles.imageIndicator,
-                          currentImageIndex === idx && styles.imageIndicatorActive,
-                        ]}
-                      />
-                    ))}
-                  </View>
-                )}
                 <View style={styles.userInfo}>
                   {/* Country flag above username */}
                   {item.countryFlag && (
@@ -1188,7 +1181,19 @@ export default function CategoryVideosScreen() {
                           try {
                             const token = await AsyncStorage.getItem('accessToken');
                             if (!token) {
-                              Alert.alert('Error', 'Please log in to report videos');
+                              setShowShareModal(false);
+                              setTimeout(() => {
+                                try {
+                                  router.replace('/auth/sign_in');
+                                } catch (navError) {
+                                  console.error('[CATEGORY-VIDEOS] Navigation error:', navError);
+                                  try {
+                                    router.push('/auth/sign_in');
+                                  } catch (pushError) {
+                                    console.error('[CATEGORY-VIDEOS] Push navigation also failed:', pushError);
+                                  }
+                                }
+                              }, 100);
                               return;
                             }
 
@@ -1207,6 +1212,11 @@ export default function CategoryVideosScreen() {
                             );
 
                             if (response.ok) {
+                              try {
+                                await response.json();
+                              } catch (jsonError) {
+                                // Response might not have JSON body
+                              }
                               Alert.alert('Success', 'Video reported successfully');
                               setShowShareModal(false);
                             } else {
@@ -1578,49 +1588,6 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: Platform.OS === 'android' ? 11 : 13,
     fontWeight: '500',
-  },
-  imageIndicatorContainer: {
-    marginBottom: 8,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 8,
-  },
-  imageCarouselContainer: {
-    width: '100%',
-    height: '100%',
-    backgroundColor: '#000',
-  },
-  imageSlide: {
-    width: width,
-    height: '100%',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  carouselImage: {
-    width: '100%',
-    height: '100%',
-  },
-  imageIndicatorContainerAboveUsername: {
-    position: 'absolute',
-    bottom: 50,
-    left: 0,
-    right: 0,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 8,
-    zIndex: 20,
-  },
-  imageIndicator: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: 'rgba(255, 255, 255, 0.4)',
-  },
-  imageIndicatorActive: {
-    backgroundColor: '#fff',
-    width: 20,
   },
   modalContainer: {
     flex: 1,

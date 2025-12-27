@@ -37,11 +37,6 @@ interface PostCategoryInfo {
   name: string;
 }
 
-interface PostImage {
-  base: string;
-  thumbnail: string;
-}
-
 interface Post {
   id: number;
   description: string;
@@ -59,7 +54,6 @@ interface Post {
   source_media: string | null;
   hls_media: string | null;
   thumbnail: string | null;
-  images?: PostImage[];
   user_info: PostUserInfo;
   category_info: PostCategoryInfo;
   created_at: string;
@@ -92,8 +86,6 @@ interface VideoItem {
   voted: boolean;
   followed: boolean;
   user_name: string; // Store user_name without @ for comparison
-  mediaType: 'video' | 'image'; // Distinguish between video and image posts
-  images?: string[]; // Array of image URLs (base images, not thumbnails)
   countryFlag?: string; // Country flag emoji
   categoryName?: string; // Category name
 }
@@ -272,6 +264,8 @@ export default function HomeScreen() {
   const { setCurrentVideoItem } = useVideo();
   const [videoData, setVideoData] = useState<VideoItem[]>([]);
   const [isLoadingVideos, setIsLoadingVideos] = useState(false); // Start as false to allow UI to render immediately
+  const [isSponsor, setIsSponsor] = useState(false);
+  const [showSponsorDashboard, setShowSponsorDashboard] = useState(false);
 
   // Update video data when vote/bookmark state changes
   const updateVideoData = useCallback((videoId: string, updates: Partial<VideoItem>) => {
@@ -370,70 +364,38 @@ export default function HomeScreen() {
           if (response.ok && data.data) {
             // Map API posts to video items
             const mappedVideos: VideoItem[] = data.data.map((post) => {
-              // Check if post has images (image post) or video (video post)
-              const isImagePost = post.images && post.images.length > 0;
+              // Video post: Use progressive MP4 from transformed hls_media
+              const hlsUrl = getHlsUrl(post.hls_media);
+              const videoUrl = hlsUrl ? buildStorageUrl(hlsUrl) : (post.source_media ? buildStorageUrl(post.source_media) : null);
+              // Use original HLS for adaptive streaming
+              const finalVideoUrl = videoUrl || '';
+              // Store source_media URL for downloading
+              const sourceMediaUrl = post.source_media ? convertGsUrlToHttps(buildStorageUrl(post.source_media)) : undefined;
               
-              if (isImagePost) {
-                // Image post: map images array
-                const imageUrls = post.images!.map(img => buildStorageUrl(img.base.trim()));
-                
-                return {
-                  id: post.id.toString(),
-                  userId: post.user_id.toString(),
-                  videoUrl: '', // Not used for image posts
-                  username: `@${post.user_info.user_name}`,
-                  user_name: post.user_info.user_name,
-                  caption: post.description || '',
-                  likes: formatNumber(post.likes),
-                  comments: formatNumber(post.comments),
-                  saves: formatNumber(post.saves),
-                  votes: formatNumber(post.votes),
-                  music: post.category_info.name || '',
-                  profilePicture: post.user_info.profile_picture ? buildStorageUrl(post.user_info.profile_picture) : undefined,
-                  liked: post.liked || false,
-                  saved: post.saved || false,
-                  voted: post.voted || false,
-                  followed: post.followed || false,
-                  mediaType: 'image' as const,
-                  images: imageUrls,
-                  countryFlag: getCountryFlag(post.user_info.country),
-                  categoryName: post.category_info.name,
-                };
-              } else {
-                // Video post: Use progressive MP4 from transformed hls_media
-                const hlsUrl = getHlsUrl(post.hls_media);
-                const videoUrl = hlsUrl ? buildStorageUrl(hlsUrl) : (post.source_media ? buildStorageUrl(post.source_media) : null);
-                // Use original HLS for adaptive streaming
-                const finalVideoUrl = videoUrl || '';
-                // Store source_media URL for downloading
-                const sourceMediaUrl = post.source_media ? convertGsUrlToHttps(buildStorageUrl(post.source_media)) : undefined;
-                
-                return {
-                  id: post.id.toString(),
-                  userId: post.user_id.toString(),
-                  videoUrl: finalVideoUrl, // HLS manifest
-                  hlsUrl: videoUrl || undefined, // HLS URL
-                  mp4Url: videoUrl || undefined, // HLS URL (backward compat)
-                  sourceMediaUrl: sourceMediaUrl, // Original MP4 for downloading
-                  dashUrl: undefined, // No longer using DASH
-                  username: `@${post.user_info.user_name}`,
-                  user_name: post.user_info.user_name, // Store without @ for comparison
-                  caption: post.description || '',
-                  likes: formatNumber(post.likes),
-                  comments: formatNumber(post.comments),
-                  saves: formatNumber(post.saves),
-                  votes: formatNumber(post.votes),
-                  music: post.category_info.name || '',
-                  profilePicture: post.user_info.profile_picture ? buildStorageUrl(post.user_info.profile_picture) : undefined,
-                  liked: post.liked || false,
-                  saved: post.saved || false,
-                  voted: post.voted || false,
-                  followed: post.followed || false,
-                  mediaType: 'video' as const,
-                  countryFlag: getCountryFlag(post.user_info.country),
-                  categoryName: post.category_info.name,
-                };
-              }
+              return {
+                id: post.id.toString(),
+                userId: post.user_id.toString(),
+                videoUrl: finalVideoUrl, // HLS manifest
+                hlsUrl: videoUrl || undefined, // HLS URL
+                mp4Url: videoUrl || undefined, // HLS URL (backward compat)
+                sourceMediaUrl: sourceMediaUrl, // Original MP4 for downloading
+                dashUrl: undefined, // No longer using DASH
+                username: `@${post.user_info.user_name}`,
+                user_name: post.user_info.user_name, // Store without @ for comparison
+                caption: post.description || '',
+                likes: formatNumber(post.likes),
+                comments: formatNumber(post.comments),
+                saves: formatNumber(post.saves),
+                votes: formatNumber(post.votes),
+                music: post.category_info.name || '',
+                profilePicture: post.user_info.profile_picture ? buildStorageUrl(post.user_info.profile_picture) : undefined,
+                liked: post.liked || false,
+                saved: post.saved || false,
+                voted: post.voted || false,
+                followed: post.followed || false,
+                countryFlag: getCountryFlag(post.user_info.country),
+                categoryName: post.category_info.name,
+              };
             });
 
             setVideoData(mappedVideos);
@@ -620,70 +582,38 @@ export default function HomeScreen() {
       if (response.ok && data.data) {
         // Map API posts to video items
         const mappedVideos: VideoItem[] = data.data.map((post) => {
-          // Check if post has images (image post) or video (video post)
-          const isImagePost = post.images && post.images.length > 0;
+          // Video post: Use progressive MP4 from transformed hls_media
+          const hlsUrl = getHlsUrl(post.hls_media);
+          const videoUrl = hlsUrl ? buildStorageUrl(hlsUrl) : (post.source_media ? buildStorageUrl(post.source_media) : null);
+          // Use original HLS for adaptive streaming
+          const finalVideoUrl = videoUrl || '';
+          // Store source_media URL for downloading
+          const sourceMediaUrl = post.source_media ? convertGsUrlToHttps(buildStorageUrl(post.source_media)) : undefined;
           
-          if (isImagePost) {
-            // Image post: map images array
-            const imageUrls = post.images!.map(img => buildStorageUrl(img.base.trim()));
-            
-            return {
-              id: post.id.toString(),
-              userId: post.user_id.toString(),
-              videoUrl: '', // Not used for image posts
-              username: `@${post.user_info.user_name}`,
-              user_name: post.user_info.user_name,
-              caption: post.description || '',
-              likes: formatNumber(post.likes),
-              comments: formatNumber(post.comments),
-              saves: formatNumber(post.saves),
-              votes: formatNumber(post.votes),
-              music: post.category_info.name || '',
-              profilePicture: post.user_info.profile_picture ? buildStorageUrl(post.user_info.profile_picture) : undefined,
-              liked: post.liked || false,
-              saved: post.saved || false,
-              voted: post.voted || false,
-              followed: post.followed || false,
-              mediaType: 'image' as const,
-              images: imageUrls,
-              countryFlag: getCountryFlag(post.user_info.country),
-              categoryName: post.category_info.name,
-            };
-          } else {
-            // Video post: Use progressive MP4 from transformed hls_media
-            const hlsUrl = getHlsUrl(post.hls_media);
-            const videoUrl = hlsUrl ? buildStorageUrl(hlsUrl) : (post.source_media ? buildStorageUrl(post.source_media) : null);
-            // Use original HLS for adaptive streaming
-            const finalVideoUrl = videoUrl || '';
-            // Store source_media URL for downloading
-            const sourceMediaUrl = post.source_media ? convertGsUrlToHttps(buildStorageUrl(post.source_media)) : undefined;
-            
-            return {
-              id: post.id.toString(),
-              userId: post.user_id.toString(),
-              videoUrl: finalVideoUrl, // HLS manifest
-              hlsUrl: videoUrl || undefined, // HLS URL
-              mp4Url: videoUrl || undefined, // HLS URL (backward compat)
-              sourceMediaUrl: sourceMediaUrl, // Original MP4 for downloading
-              dashUrl: undefined, // No longer using DASH
-              username: `@${post.user_info.user_name}`,
-              user_name: post.user_info.user_name, // Store without @ for comparison
-              caption: post.description || '',
-              likes: formatNumber(post.likes),
-              comments: formatNumber(post.comments),
-              saves: formatNumber(post.saves),
-              votes: formatNumber(post.votes),
-              music: post.category_info.name || '',
-              profilePicture: post.user_info.profile_picture ? buildStorageUrl(post.user_info.profile_picture) : undefined,
-              liked: post.liked || false,
-              saved: post.saved || false,
-              voted: post.voted || false,
-              followed: post.followed || false,
-              mediaType: 'video' as const,
-              countryFlag: getCountryFlag(post.user_info.country),
-              categoryName: post.category_info.name,
-            };
-          }
+          return {
+            id: post.id.toString(),
+            userId: post.user_id.toString(),
+            videoUrl: finalVideoUrl, // HLS manifest
+            hlsUrl: videoUrl || undefined, // HLS URL
+            mp4Url: videoUrl || undefined, // HLS URL (backward compat)
+            sourceMediaUrl: sourceMediaUrl, // Original MP4 for downloading
+            dashUrl: undefined, // No longer using DASH
+            username: `@${post.user_info.user_name}`,
+            user_name: post.user_info.user_name, // Store without @ for comparison
+            caption: post.description || '',
+            likes: formatNumber(post.likes),
+            comments: formatNumber(post.comments),
+            saves: formatNumber(post.saves),
+            votes: formatNumber(post.votes),
+            music: post.category_info.name || '',
+            profilePicture: post.user_info.profile_picture ? buildStorageUrl(post.user_info.profile_picture) : undefined,
+            liked: post.liked || false,
+            saved: post.saved || false,
+            voted: post.voted || false,
+            followed: post.followed || false,
+            countryFlag: getCountryFlag(post.user_info.country),
+            categoryName: post.category_info.name,
+          };
         });
 
         if (append) {
@@ -1152,25 +1082,14 @@ export default function HomeScreen() {
     const touchStartX = useRef<number | null>(null);
     const touchStartY = useRef<number | null>(null);
     const lastVideoIdRef = useRef<string | null>(null);
-    const [currentImageIndex, setCurrentImageIndex] = useState(0);
-    const imageCarouselRef = useRef<FlatList>(null);
-    const imageScrollStartX = useRef<number | null>(null);
-    const imageSwipeStartX = useRef<number | null>(null);
-    const imageSwipeStartY = useRef<number | null>(null);
-    
-    // Skip video player initialization for image posts
-    const isImagePost = item.mediaType === 'image';
-    
     // Use HLS manifest for adaptive streaming
-    const hlsUrl = !isImagePost && (item.hlsUrl || item.mp4Url || item.videoUrl) ? convertGsUrlToHttps((item.hlsUrl || item.mp4Url || item.videoUrl)!) : null;
+    const hlsUrl = (item.hlsUrl || item.mp4Url || item.videoUrl) ? convertGsUrlToHttps((item.hlsUrl || item.mp4Url || item.videoUrl)!) : null;
     
     // Determine if this is the current video
     const isCurrentVideo = index === currentVideoIndex && isFocused;
     
     // Always use HLS directly - no caching, no MP4 conversion
     const getInitialSource = (): string => {
-      if (isImagePost) return '';
-      
       // Always use HLS URL directly
       const hlsUrl = item.hlsUrl || item.mp4Url || item.videoUrl;
       if (hlsUrl) {
@@ -1186,9 +1105,6 @@ export default function HomeScreen() {
 
 // Initialize source - Always use HLS directly, no caching
 useEffect(() => {
-  // Skip for image posts
-  if (item.mediaType === 'image') return;
-  
   const initializeVideoSource = () => {
     // Always use HLS URL directly - no caching, no MP4 conversion
     const hlsUrl = item.hlsUrl || item.mp4Url || item.videoUrl;
@@ -1212,17 +1128,15 @@ useEffect(() => {
   initializeVideoSource();
 }, [item.id, item.hlsUrl, item.mp4Url, item.videoUrl, index]);
     
-    // Reset everything when video changes (only for video posts)
+    // Reset everything when video changes
     useEffect(() => {
-      if (isImagePost) return;
-      
       if (lastVideoIdRef.current !== item.id) {
         lastVideoIdRef.current = item.id;
         hasInitiatedPlayRef.current = false;
         isManuallyPausedRef.current = false;
         setIsPlaying(false);
       }
-    }, [item.id, index, isImagePost]);
+    }, [item.id, index]);
     
     
     // Memoize the player config callback
@@ -1233,22 +1147,27 @@ useEffect(() => {
       };
     }, []);
     
-    // Create player with source from state (only for video posts)
+    // Create player with source from state
     // Using state ensures player recreates when source changes (cache vs live)
     // Only create player if we have a valid source URL
     const playerSource = videoSourceState && videoSourceState.trim() ? videoSourceState : (hlsUrl || item.videoUrl || '');
-    const player = !isImagePost ? useVideoPlayer(playerSource, playerConfigCallback) : null;
+    const player = useVideoPlayer(playerSource, playerConfigCallback);
     
     // Log video URL when player is created
     useEffect(() => {
-      if (player && videoSource.current && !isImagePost) {
+      if (player && videoSource.current) {
         console.log('🎥 Video player created with URL:', videoSource.current);
       }
-    }, [player, videoSource.current, isImagePost]);
+    }, [player, videoSource.current]);
     
     // Update player ref
     useEffect(() => {
-      playerRef.current = player;
+      // Only update ref if player is valid
+      if (player && typeof player.play === 'function' && typeof player.pause === 'function') {
+        playerRef.current = player;
+      } else {
+        playerRef.current = null;
+      }
     }, [player]);
 
     // Register player in global map - NO CACHING, play directly from HLS
@@ -1262,27 +1181,33 @@ useEffect(() => {
       }
     }, [player, index]);
     
-    // Get video dimensions (only for video posts)
+    // Get video dimensions
     useEffect(() => {
-      if (isImagePost || !player || !videoSource) return;
+      if (!player || typeof player.addListener !== 'function' || !videoSource) return;
 
       const checkDimensions = () => {
         try {
-          const naturalSize = (player as any).naturalSize;
+          const currentPlayer = playerRef.current;
+          if (!currentPlayer) {
+            setVideoAspectRatio(9 / 16);
+            return;
+          }
+          
+          const naturalSize = (currentPlayer as any).naturalSize;
           if (naturalSize && naturalSize.width && naturalSize.height) {
             const aspectRatio = naturalSize.width / naturalSize.height;
             setVideoAspectRatio(aspectRatio);
             return;
           }
 
-          const currentItem = (player as any).currentItem;
+          const currentItem = (currentPlayer as any).currentItem;
           if (currentItem && currentItem.naturalSize) {
             const aspectRatio = currentItem.naturalSize.width / currentItem.naturalSize.height;
             setVideoAspectRatio(aspectRatio);
             return;
           }
 
-          const playerAny = player as any;
+          const playerAny = currentPlayer as any;
           if (playerAny.width && playerAny.height) {
             const aspectRatio = playerAny.width / playerAny.height;
             setVideoAspectRatio(aspectRatio);
@@ -1305,24 +1230,46 @@ useEffect(() => {
         }
       };
 
-      if (player.status === 'readyToPlay') {
+      let playerStatus: string | undefined;
+      try {
+        playerStatus = player.status;
+      } catch (error) {
+        // Player might be released, skip
+        return;
+      }
+
+      if (playerStatus === 'readyToPlay') {
         setTimeout(checkDimensions, 1000);
       }
 
-      const subscription = player.addListener('statusChange', (status: any) => {
-        if (status.status === 'readyToPlay') {
-          setTimeout(checkDimensions, 1000);
-        }
-      });
+      let subscription: any = null;
+      try {
+        subscription = player.addListener('statusChange', (status: any) => {
+          if (status.status === 'readyToPlay') {
+            setTimeout(checkDimensions, 1000);
+          }
+        });
+      } catch (error) {
+        // Player might be released, can't add listener
+        return;
+      }
 
       return () => {
-        subscription?.remove();
+        try {
+          if (subscription && typeof subscription.remove === 'function') {
+            subscription.remove();
+          }
+        } catch (error) {
+          // Subscription already removed or player released
+        }
       };
     }, [player]);
     
     // BULLETPROOF play/pause handler - Always works, no conditions that can fail
     useEffect(() => {
-      if (isImagePost || !player) return;
+      if (!player || typeof player.play !== 'function' || typeof player.pause !== 'function') {
+        return;
+      }
       
       const isActive = index === currentVideoIndex && isFocused;
       
@@ -1331,7 +1278,16 @@ useEffect(() => {
         // This ensures playback happens whether player is ready now or later
         
         // Try to play immediately if player is ready
-        if (player.status === 'readyToPlay' && !hasInitiatedPlayRef.current) {
+        // Validate player.status access
+        let playerStatus: string | undefined;
+        try {
+          playerStatus = player.status;
+        } catch (error) {
+          // Player might be released, skip immediate play
+          return;
+        }
+        
+        if (playerStatus === 'readyToPlay' && !hasInitiatedPlayRef.current) {
           try {
             player.muted = false;
             player.play();
@@ -1347,76 +1303,123 @@ useEffect(() => {
         // ALWAYS set up listener - this catches when player becomes ready
         // CRITICAL: Only add listener if we haven't already initiated play to prevent accumulation
         if (!hasInitiatedPlayRef.current) {
-          const subscription = player.addListener('statusChange', (status: any) => {
-            // Check current state directly (not closure state) to ensure accuracy
-            const stillActive = index === currentVideoIndex && isFocused;
-            
-            if (status.status === 'readyToPlay' && 
-                stillActive && 
-                !isManuallyPausedRef.current && 
-                !hasInitiatedPlayRef.current) {
-              try {
-                player.muted = false;
-                player.play();
-                setIsPlaying(true);
-                hasInitiatedPlayRef.current = true;
-                console.log('🎥 Video playing (statusChange) - URL:', videoSourceState || hlsUrl || item.videoUrl);
-                // Remove listener after successful play to prevent accumulation
-                subscription.remove();
-              } catch (error) {
-                console.log('⚠️ Error playing video:', error);
-                hasInitiatedPlayRef.current = false; // Reset on error
+          let subscription: any = null;
+          try {
+            subscription = player.addListener('statusChange', (status: any) => {
+              // Check current state directly (not closure state) to ensure accuracy
+              const stillActive = index === currentVideoIndex && isFocused;
+              
+              // Validate player is still valid before using it
+              const currentPlayer = playerRef.current;
+              if (!currentPlayer || typeof currentPlayer.play !== 'function') {
+                return;
               }
-            }
-          });
+              
+              if (status.status === 'readyToPlay' && 
+                  stillActive && 
+                  !isManuallyPausedRef.current && 
+                  !hasInitiatedPlayRef.current) {
+                try {
+                  currentPlayer.muted = false;
+                  currentPlayer.play();
+                  setIsPlaying(true);
+                  hasInitiatedPlayRef.current = true;
+                  console.log('🎥 Video playing (statusChange) - URL:', videoSourceState || hlsUrl || item.videoUrl);
+                  // Remove listener after successful play to prevent accumulation
+                  if (subscription) {
+                    subscription.remove();
+                  }
+                } catch (error) {
+                  console.log('⚠️ Error playing video:', error);
+                  hasInitiatedPlayRef.current = false; // Reset on error
+                }
+              }
+            });
+          } catch (error) {
+            // Player might be released, can't add listener
+            console.log('⚠️ Error adding listener:', error);
+          }
           
           return () => {
-            subscription?.remove();
+            try {
+              if (subscription && typeof subscription.remove === 'function') {
+                subscription.remove();
+              }
+            } catch (error) {
+              // Subscription already removed or player released
+            }
           };
         }
       } else if (!isActive && isPlaying) {
         // Video should be paused
         try {
-          player.pause();
-          player.muted = true;
-          setIsPlaying(false);
-          hasInitiatedPlayRef.current = false;
+          const currentPlayer = playerRef.current;
+          if (currentPlayer && typeof currentPlayer.pause === 'function') {
+            currentPlayer.pause();
+            currentPlayer.muted = true;
+            setIsPlaying(false);
+            hasInitiatedPlayRef.current = false;
+          }
         } catch (error) {
-          // Ignore
+          // Ignore - player might be released
         }
       }
-    }, [player, index, currentVideoIndex, isFocused, videoSourceState, hlsUrl, item.videoUrl, isImagePost]);
+    }, [player, index, currentVideoIndex, isFocused, videoSourceState, hlsUrl, item.videoUrl]);
 
     const togglePlayPause = () => {
-      // Skip for image posts
-      if (isImagePost) return;
-      
       try {
         const currentPlayer = playerRef.current;
-        if (!currentPlayer) return;
+        if (!currentPlayer || typeof currentPlayer.play !== 'function' || typeof currentPlayer.pause !== 'function') {
+          return;
+        }
         
         // On Android, check player state directly for more reliable behavior
-        const currentlyPlaying = Platform.OS === 'android' 
-          ? currentPlayer.playing 
-          : isPlaying;
+        // But validate player is still valid before accessing properties
+        let currentlyPlaying: boolean;
+        try {
+          currentlyPlaying = Platform.OS === 'android' 
+            ? (currentPlayer.playing || false)
+            : isPlaying;
+        } catch (error) {
+          // Player might be released, use state instead
+          currentlyPlaying = isPlaying;
+        }
         
         if (currentlyPlaying) {
-          currentPlayer.pause();
-          currentPlayer.muted = true;
-          setTimeout(() => {
-            if (currentPlayer && !currentPlayer.playing) {
-              currentPlayer.muted = false;
-            }
-          }, 200);
+          try {
+            currentPlayer.pause();
+            currentPlayer.muted = true;
+            setTimeout(() => {
+              try {
+                const playerInTimeout = playerRef.current;
+                if (playerInTimeout && 
+                    typeof playerInTimeout.pause === 'function' && 
+                    typeof playerInTimeout.playing !== 'undefined') {
+                  // Check if player is still valid before accessing playing property
+                  if (!playerInTimeout.playing) {
+                    playerInTimeout.muted = false;
+                  }
+                }
+              } catch (error) {
+                // Player was released, ignore
+              }
+            }, 200);
+          } catch (error) {
+            // Player might be released, ignore
+          }
           setIsPlaying(false);
           isManuallyPausedRef.current = true;
           hasInitiatedPlayRef.current = false;
         } else {
-          currentPlayer.muted = false;
-          currentPlayer.play();
-          setIsPlaying(true);
-          isManuallyPausedRef.current = false;
-          hasInitiatedPlayRef.current = true;
+          try {
+            currentPlayer.muted = false;
+            currentPlayer.play();
+            setIsPlaying(true);
+            isManuallyPausedRef.current = false;
+            hasInitiatedPlayRef.current = true;
+          } catch (error) {
+            // Player might be released, ignore
+          }
         }
       } catch (error) {
         console.error('[HOME] Toggle play/pause error:', error);
@@ -1546,7 +1549,18 @@ useEffect(() => {
       try {
         const token = await AsyncStorage.getItem('accessToken');
         if (!token) {
-          router.replace('/auth/sign_in');
+          setTimeout(() => {
+            try {
+              router.replace('/auth/sign_in');
+            } catch (navError) {
+              console.error('[HOME] Navigation error:', navError);
+              try {
+                router.push('/auth/sign_in');
+              } catch (pushError) {
+                console.error('[HOME] Push navigation also failed:', pushError);
+              }
+            }
+          }, 100);
           return;
         }
 
@@ -1650,7 +1664,18 @@ useEffect(() => {
       try {
         const token = await AsyncStorage.getItem('accessToken');
         if (!token) {
-          router.replace('/auth/sign_in');
+          setTimeout(() => {
+            try {
+              router.replace('/auth/sign_in');
+            } catch (navError) {
+              console.error('[HOME] Navigation error:', navError);
+              try {
+                router.push('/auth/sign_in');
+              } catch (pushError) {
+                console.error('[HOME] Push navigation also failed:', pushError);
+              }
+            }
+          }, 100);
           return;
         }
 
@@ -1899,7 +1924,18 @@ useEffect(() => {
         const token = await AsyncStorage.getItem('accessToken');
         if (!token) {
           setIsPostingComment(false);
-          router.replace('/auth/sign_in');
+          setTimeout(() => {
+            try {
+              router.replace('/auth/sign_in');
+            } catch (navError) {
+              console.error('[HOME] Navigation error:', navError);
+              try {
+                router.push('/auth/sign_in');
+              } catch (pushError) {
+                console.error('[HOME] Push navigation also failed:', pushError);
+              }
+            }
+          }, 100);
           return;
         }
 
@@ -1996,6 +2032,10 @@ useEffect(() => {
           if (data.profile_picture) {
             setCurrentUserProfilePicture(buildStorageUrl(data.profile_picture));
           }
+          // Check if user is sponsor
+          if (data.type === 'sponsor') {
+            setIsSponsor(true);
+          }
         }
       } catch (error) {
         setIsUserLoggedIn(false);
@@ -2018,6 +2058,10 @@ useEffect(() => {
             const parsed = JSON.parse(userData);
             if (parsed.user_name) {
               setCurrentUserUsername(parsed.user_name);
+            }
+            // Check if user is sponsor from stored data
+            if (parsed.type === 'sponsor') {
+              setIsSponsor(true);
             }
           }
         } catch (error) {
@@ -2069,7 +2113,18 @@ useEffect(() => {
       try {
         const token = await AsyncStorage.getItem('accessToken');
         if (!token) {
-          router.replace('/auth/sign_in');
+          setTimeout(() => {
+            try {
+              router.replace('/auth/sign_in');
+            } catch (navError) {
+              console.error('[HOME] Navigation error:', navError);
+              try {
+                router.push('/auth/sign_in');
+              } catch (pushError) {
+                console.error('[HOME] Push navigation also failed:', pushError);
+              }
+            }
+          }, 100);
           return;
         }
         setShowCommentModal(true);
@@ -2081,7 +2136,18 @@ useEffect(() => {
         fetchComments(0, false);
       } catch (error) {
         console.error('[HOME] Error checking token for comments:', error);
-        router.replace('/auth/sign_in');
+        setTimeout(() => {
+          try {
+            router.replace('/auth/sign_in');
+          } catch (navError) {
+            console.error('[HOME] Navigation error:', navError);
+            try {
+              router.push('/auth/sign_in');
+            } catch (pushError) {
+              console.error('[HOME] Push navigation also failed:', pushError);
+            }
+          }
+        }, 100);
       }
     };
 
@@ -2103,7 +2169,7 @@ useEffect(() => {
           // It's a tap - toggle play/pause
           // On Android, onPress might not fire reliably with touch handlers,
           // so we manually trigger it for taps
-          if (Platform.OS === 'android' && !isImagePost) {
+          if (Platform.OS === 'android') {
             togglePlayPause();
           }
         }
@@ -2133,102 +2199,26 @@ useEffect(() => {
           android_ripple={null}
         >
         <View style={styles.videoWrapper} pointerEvents="box-none">
-          {item.mediaType === 'image' && item.images && item.images.length > 0 ? (
-            // Image carousel
-            <View style={styles.imageCarouselContainer}>
-              <FlatList
-                ref={imageCarouselRef}
-                data={item.images}
-                horizontal
-                pagingEnabled
-                showsHorizontalScrollIndicator={false}
-                keyExtractor={(img, idx) => `${item.id}-img-${idx}`}
-                onScroll={(event) => {
-                  const offsetX = event.nativeEvent.contentOffset.x;
-                  const index = Math.round(offsetX / width);
-                  setCurrentImageIndex(index);
-                }}
-                scrollEventThrottle={16}
-                onScrollBeginDrag={(e) => {
-                  // Track scroll start position
-                  imageScrollStartX.current = e.nativeEvent.contentOffset.x;
-                }}
-                onScrollEndDrag={(e) => {
-                  if (imageScrollStartX.current !== null && item.images) {
-                    const scrollEndX = e.nativeEvent.contentOffset.x;
-                    const scrollStartIndex = Math.round(imageScrollStartX.current / width);
-                    const scrollEndIndex = Math.round(scrollEndX / width);
-                    
-                    // Check if user tried to swipe but FlatList couldn't scroll (at boundary)
-                    // This happens when the index didn't change after the drag
-                    if (scrollStartIndex === scrollEndIndex) {
-                      // User is at a boundary and tried to swipe beyond it
-                      if (scrollStartIndex === item.images.length - 1) {
-                        // At last image, check if they tried to swipe left
-                        const scrollDiff = scrollEndX - imageScrollStartX.current;
-                        if (scrollDiff < -30) {
-                          // Swiped left at last image - navigate to profile
-                          handleProfilePress();
-                        }
-                      } else if (scrollStartIndex === 0) {
-                        // At first image, check if they tried to swipe right
-                        const scrollDiff = scrollEndX - imageScrollStartX.current;
-                        if (scrollDiff > 30) {
-                          // Swiped right at first image - navigate to profile
-                          handleProfilePress();
-                        }
-                      }
-                    }
-                    
-                    imageScrollStartX.current = null;
-                  }
-                }}
-                onMomentumScrollEnd={(e) => {
-                  // Update current index after momentum scroll ends
-                  const offsetX = e.nativeEvent.contentOffset.x;
-                  const index = Math.round(offsetX / width);
-                  setCurrentImageIndex(index);
-                }}
-                renderItem={({ item: imageUrl }) => (
-                  <View style={styles.imageSlide}>
-                    <Image
-                      source={{ uri: imageUrl }}
-                      style={styles.carouselImage}
-                      resizeMode="contain"
-                    />
-                  </View>
-                )}
-                getItemLayout={(data, index) => ({
-                  length: width,
-                  offset: width * index,
-                  index,
-                })}
-              />
-            </View>
+          {/* Video player */}
+          {videoSource.current && player && typeof player.play === 'function' ? (
+            <VideoView
+              key={`${item.id}-${videoSourceState ? 'cached' : 'live'}-${videoSourceState || hlsUrl || ''}`}
+              player={player}
+              style={styles.video}
+              contentFit="cover"
+              nativeControls={false}
+              allowsFullscreen={false}
+              allowsPictureInPicture={false}
+              pointerEvents="none"
+            />
           ) : (
-            // Video player
-            <>
-              {videoSource.current && player && typeof player.play === 'function' ? (
-                <VideoView
-                  key={`${item.id}-${videoSourceState ? 'cached' : 'live'}-${videoSourceState || hlsUrl || ''}`}
-                  player={player}
-                  style={styles.video}
-                  contentFit="cover"
-                  nativeControls={false}
-                  allowsFullscreen={false}
-                  allowsPictureInPicture={false}
-                  pointerEvents="none"
-                />
-              ) : (
-                <View style={styles.video} />
-              )}
+            <View style={styles.video} />
+          )}
 
-              {!isPlaying && (
-                <View style={styles.playIconOverlay} pointerEvents="none">
-                  <Ionicons name="play" size={80} color="rgba(255,255,255,0.9)" />
-                </View>
-              )}
-            </>
+          {!isPlaying && (
+            <View style={styles.playIconOverlay} pointerEvents="none">
+              <Ionicons name="play" size={80} color="rgba(255,255,255,0.9)" />
+            </View>
           )}
         </View>
 
@@ -2845,9 +2835,6 @@ useEffect(() => {
             countryFlag: currentItem.countryFlag,
             categoryName: currentItem.categoryName,
             userId: currentItem.userId,
-            mediaType: currentItem.mediaType,
-            images: currentItem.images,
-            currentImageIndex: 0,
             profilePicture: currentItem.profilePicture,
             followed: currentItem.followed,
             user_name: currentItem.user_name,
@@ -2896,9 +2883,6 @@ useEffect(() => {
           countryFlag: currentItem.countryFlag,
           categoryName: currentItem.categoryName,
           userId: currentItem.userId,
-          mediaType: currentItem.mediaType,
-          images: currentItem.images,
-          currentImageIndex: 0,
           profilePicture: currentItem.profilePicture,
           followed: currentItem.followed,
           user_name: currentItem.user_name,
@@ -2937,25 +2921,22 @@ useEffect(() => {
             lastUpdateTimeRef.current = Date.now();
             
             // Immediate update when regaining focus
-            setCurrentVideoItemRef.current({
-              id: currentItem.id,
-              username: currentItem.username,
-              caption: currentItem.caption,
-              countryFlag: currentItem.countryFlag,
-              categoryName: currentItem.categoryName,
-              userId: currentItem.userId,
-              mediaType: currentItem.mediaType,
-              images: currentItem.images,
-              currentImageIndex: 0,
-              profilePicture: currentItem.profilePicture,
-              followed: currentItem.followed,
-              user_name: currentItem.user_name,
-              votesCount: currentItem.votes,
-              savesCount: currentItem.saves,
-              comments: currentItem.comments,
-              isVoted: currentItem.voted,
-              isBookmarked: currentItem.saved,
-            });
+        setCurrentVideoItemRef.current({
+          id: currentItem.id,
+          username: currentItem.username,
+          caption: currentItem.caption,
+          countryFlag: currentItem.countryFlag,
+          categoryName: currentItem.categoryName,
+          userId: currentItem.userId,
+          profilePicture: currentItem.profilePicture,
+          followed: currentItem.followed,
+          user_name: currentItem.user_name,
+          votesCount: currentItem.votes,
+          savesCount: currentItem.saves,
+          comments: currentItem.comments,
+          isVoted: currentItem.voted,
+          isBookmarked: currentItem.saved,
+        });
             
             // Reset flag after a delay
             setTimeout(() => {
@@ -2993,19 +2974,50 @@ useEffect(() => {
               try {
                 const token = await AsyncStorage.getItem('accessToken');
                 if (!token) {
-                  router.replace('/auth/sign_in');
+                  setTimeout(() => {
+                    try {
+                      router.replace('/auth/sign_in');
+                    } catch (navError) {
+                      console.error('[HOME] Navigation error:', navError);
+                      try {
+                        router.push('/auth/sign_in');
+                      } catch (pushError) {
+                        console.error('[HOME] Push navigation also failed:', pushError);
+                      }
+                    }
+                  }, 100);
                   return;
                 }
                 router.push('/notifications');
               } catch (error) {
                 console.error('[HOME] Error checking token for notifications:', error);
-                router.replace('/auth/sign_in');
+                setTimeout(() => {
+                  try {
+                    router.replace('/auth/sign_in');
+                  } catch (navError) {
+                    console.error('[HOME] Navigation error:', navError);
+                    try {
+                      router.push('/auth/sign_in');
+                    } catch (pushError) {
+                      console.error('[HOME] Push navigation also failed:', pushError);
+                    }
+                  }
+                }, 100);
               }
             }}
           >
             <Ionicons name="notifications-outline" size={24} color="#fff" />
           </Pressable>
           <View style={{ flex: 1 }} />
+          {isSponsor && (
+            <Pressable 
+              style={styles.navIconButton}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              onPress={() => router.push({ pathname: '/sponsor/dashboard' as any })}
+            >
+              <Ionicons name="bar-chart-outline" size={24} color="#fff" />
+            </Pressable>
+          )}
           <Pressable 
             style={styles.navIconButton}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
@@ -3583,38 +3595,6 @@ const styles = StyleSheet.create({
   emptyText: {
     color: '#fff',
     fontSize: 16,
-  },
-  imageCarouselContainer: {
-    width: '100%',
-    height: '100%',
-    backgroundColor: '#000',
-  },
-  imageSlide: {
-    width: width,
-    height: '100%',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  carouselImage: {
-    width: '100%',
-    height: '100%',
-  },
-  imageIndicatorContainer: {
-    marginBottom: 8, // Space above username
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 8,
-  },
-  imageIndicator: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: 'rgba(255, 255, 255, 0.4)',
-  },
-  imageIndicatorActive: {
-    backgroundColor: '#fff',
-    width: 20,
   },
   commentsLoadingContainer: {
     paddingVertical: 40,

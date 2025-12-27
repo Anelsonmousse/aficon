@@ -7,7 +7,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Dimensions, FlatList, Image, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, TouchableOpacity, TouchableWithoutFeedback, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Alert, Dimensions, FlatList, Image, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TouchableOpacity, TouchableWithoutFeedback, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const { width, height } = Dimensions.get('window');
@@ -212,6 +212,7 @@ export default function ProfileScreen() {
   const [isLoadingSaved, setIsLoadingSaved] = useState(false);
   const [savedOffset, setSavedOffset] = useState(0);
   const [hasMoreSaved, setHasMoreSaved] = useState(true);
+  const [isSponsor, setIsSponsor] = useState(false);
 
   const openFullScreen = (index: number) => {
     setFullScreenIndex(index);
@@ -331,6 +332,11 @@ export default function ProfileScreen() {
           }
           return num.toString();
         };
+
+        // Check if user is sponsor
+        if (data.type === 'sponsor') {
+          setIsSponsor(true);
+        }
 
         setUserData(prevData => {
           const newData = {
@@ -1408,14 +1414,6 @@ export default function ProfileScreen() {
           <Pressable style={styles.fullScreenBackButton} onPress={closeFullScreen}>
             <Ionicons name="arrow-back" size={24} color="#fff" />
           </Pressable>
-          <TextInput
-            style={styles.fullScreenSearchInput}
-            placeholder="Find related content"
-            placeholderTextColor="#999"
-          />
-          <Pressable style={styles.fullScreenSearchButton}>
-            <Text style={styles.fullScreenSearchButtonText}>Search</Text>
-          </Pressable>
         </View>
         <View style={styles.fullScreenActionButtons} pointerEvents="box-none">
           <Pressable 
@@ -2103,6 +2101,53 @@ export default function ProfileScreen() {
               <Ionicons name="wallet-outline" size={22} color={isDark ? '#fff' : '#000'} />
               <Text style={[styles.menuItemText, dynamicStyles.menuItemText]}>Balance</Text>
             </Pressable>
+            {/* Sponsor-specific menu items */}
+            {isSponsor && (
+              <>
+                <Pressable 
+                  style={styles.menuItem}
+                  onPress={() => {
+                    setShowMenuModal(false);
+                    router.push({ pathname: '/sponsor/edit-profile' as any });
+                  }}
+                >
+                  <Ionicons name="business-outline" size={22} color={isDark ? '#fff' : '#000'} />
+                  <Text style={[styles.menuItemText, dynamicStyles.menuItemText]}>Edit Company Profile</Text>
+                </Pressable>
+                <Pressable 
+                  style={styles.menuItem}
+                  onPress={() => {
+                    setShowMenuModal(false);
+                    router.push({ pathname: '/sponsor/plans' as any });
+                  }}
+                >
+                  <Ionicons name="card-outline" size={22} color={isDark ? '#fff' : '#000'} />
+                  <Text style={[styles.menuItemText, dynamicStyles.menuItemText]}>Manage Plans</Text>
+                </Pressable>
+                <Pressable 
+                  style={styles.menuItem}
+                  onPress={() => {
+                    setShowMenuModal(false);
+                    router.push({ pathname: '/sponsor/analytics' as any });
+                  }}
+                >
+                  <Ionicons name="stats-chart-outline" size={22} color={isDark ? '#fff' : '#000'} />
+                  <Text style={[styles.menuItemText, dynamicStyles.menuItemText]}>Analytics</Text>
+                </Pressable>
+                <Pressable 
+                  style={styles.menuItem}
+                  onPress={() => {
+                    setShowMenuModal(false);
+                    router.push({ pathname: '/sponsor/dashboard' as any });
+                  }}
+                >
+                  <Ionicons name="grid-outline" size={22} color={isDark ? '#fff' : '#000'} />
+                  <Text style={[styles.menuItemText, dynamicStyles.menuItemText]}>Dashboard</Text>
+                </Pressable>
+                {/* Separator */}
+                <View style={[styles.menuSeparator, { borderTopColor: isDark ? '#333' : '#f0f0f0' }]} />
+              </>
+            )}
             <Pressable 
               style={styles.menuItem}
               onPress={() => {
@@ -2132,16 +2177,6 @@ export default function ProfileScreen() {
             >
               <Ionicons name="help-circle-outline" size={22} color={isDark ? '#fff' : '#000'} />
               <Text style={[styles.menuItemText, dynamicStyles.menuItemText]}>Help Center</Text>
-            </Pressable>
-            <Pressable 
-              style={styles.menuItem}
-              onPress={() => {
-                setShowMenuModal(false);
-                router.push({ pathname: '/become-sponsor' as any });
-              }}
-            >
-              <Ionicons name="megaphone-outline" size={22} color={isDark ? '#fff' : '#000'} />
-              <Text style={[styles.menuItemText, dynamicStyles.menuItemText]}>Become a Sponsor</Text>
             </Pressable>
             <Pressable 
               style={styles.menuItem}
@@ -2614,26 +2649,6 @@ const styles = StyleSheet.create({
   },
   fullScreenBackButton: {
     padding: 4,
-  },
-  fullScreenSearchInput: {
-    flex: 1,
-    backgroundColor: 'transparent',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: Platform.OS === 'ios' ? 8 : 4,
-    color: '#fff',
-    fontSize: Platform.OS === 'ios' ? 14 : 10,
-    borderColor: '#fff',
-    borderWidth: 1,
-  },
-  fullScreenSearchButton: {
-    paddingVertical: Platform.OS === 'ios' ? 8 : 4,
-    paddingHorizontal: 12,
-  },
-  fullScreenSearchButtonText: {
-    color: '#fff',
-    fontSize: Platform.OS === 'ios' ? 14 : 10,
-    fontWeight: '500',
   },
   fullScreenBottomContent: {
     position: 'absolute',

@@ -78,10 +78,18 @@ export default function SignIn() {
 
         setIsLoading(false);
         
-        // Check if username is null - if so, navigate to birthday to complete profile
+        // Check if username is null - route based on user type
         if (!data.user_name || data.user_name === null) {
-          router.replace('/auth/birthday');
+          // Check user type to determine where to navigate
+          if (data.type === 'sponsor') {
+            // Sponsor without username - navigate to sponsor info page
+            router.replace('/auth/sponsor_info');
+          } else {
+            // Regular user without username - navigate to birthday to complete profile
+            router.replace('/auth/birthday');
+          }
         } else {
+          // User has username - navigate to main app
           router.replace('/(tabs)');
         }
       } else {

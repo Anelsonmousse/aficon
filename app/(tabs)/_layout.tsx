@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Tabs, usePathname, useRouter, useSegments } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -12,13 +13,101 @@ import { useColorScheme } from '@/hooks/use-color-scheme';
 
 function CreateTabButton(props: any) {
   const router = useRouter();
+  
+  const handlePress = async () => {
+    try {
+      const accessToken = await AsyncStorage.getItem('accessToken');
+      if (!accessToken) {
+        // Redirect to login before navigating to create
+        setTimeout(() => {
+          try {
+            router.replace('/auth/sign_in');
+          } catch (navError) {
+            console.error('[CREATE-TAB] Navigation error:', navError);
+            try {
+              router.push('/auth/sign_in');
+            } catch (pushError) {
+              console.error('[CREATE-TAB] Push navigation also failed:', pushError);
+            }
+          }
+        }, 50);
+        // Don't navigate to create
+        return;
+      }
+      // User is authenticated, allow navigation
+      router.push('/(tabs)/create');
+    } catch (error) {
+      console.error('[CREATE-TAB] Error checking auth:', error);
+      // On error, redirect to login to be safe
+      setTimeout(() => {
+        try {
+          router.replace('/auth/sign_in');
+        } catch (navError) {
+          try {
+            router.push('/auth/sign_in');
+          } catch (pushError) {
+            console.error('[CREATE-TAB] Navigation failed:', pushError);
+          }
+        }
+      }, 50);
+    }
+  };
+  
   return (
     <Pressable
       {...props}
       style={[props.style, styles.plusButtonWrapper]}
-      onPress={() => {
-        router.push('/(tabs)/create');
-      }}
+      onPress={handlePress}
+    />
+  );
+}
+
+function CategoryTabButton(props: any) {
+  const router = useRouter();
+  
+  const handlePress = async (e: any) => {
+    try {
+      const accessToken = await AsyncStorage.getItem('accessToken');
+      if (!accessToken) {
+        // Redirect to login before navigating to category
+        setTimeout(() => {
+          try {
+            router.replace('/auth/sign_in');
+          } catch (navError) {
+            console.error('[CATEGORY-TAB] Navigation error:', navError);
+            try {
+              router.push('/auth/sign_in');
+            } catch (pushError) {
+              console.error('[CATEGORY-TAB] Push navigation also failed:', pushError);
+            }
+          }
+        }, 50);
+        // Don't call props.onPress to prevent navigation to category
+        return;
+      }
+      // User is authenticated, allow navigation
+      props.onPress?.(e);
+    } catch (error) {
+      console.error('[CATEGORY-TAB] Error checking auth:', error);
+      // On error, redirect to login to be safe
+      setTimeout(() => {
+        try {
+          router.replace('/auth/sign_in');
+        } catch (navError) {
+          try {
+            router.push('/auth/sign_in');
+          } catch (pushError) {
+            console.error('[CATEGORY-TAB] Navigation failed:', pushError);
+          }
+        }
+      }, 50);
+    }
+  };
+  
+  return (
+    <HapticTab
+      {...props}
+      onPress={handlePress}
     />
   );
 }
@@ -72,6 +161,56 @@ function HomeTabButton(props: any) {
   );
 }
 
+function ProfileTabButton(props: any) {
+  const router = useRouter();
+  
+  const handlePress = async (e: any) => {
+    try {
+      const accessToken = await AsyncStorage.getItem('accessToken');
+      if (!accessToken) {
+        // Redirect to login before navigating to profile
+        setTimeout(() => {
+          try {
+            router.replace('/auth/sign_in');
+          } catch (navError) {
+            console.error('[PROFILE-TAB] Navigation error:', navError);
+            try {
+              router.push('/auth/sign_in');
+            } catch (pushError) {
+              console.error('[PROFILE-TAB] Push navigation also failed:', pushError);
+            }
+          }
+        }, 50);
+        // Don't call props.onPress to prevent navigation to profile
+        return;
+      }
+      // User is authenticated, allow navigation
+      props.onPress?.(e);
+    } catch (error) {
+      console.error('[PROFILE-TAB] Error checking auth:', error);
+      // On error, redirect to login to be safe
+      setTimeout(() => {
+        try {
+          router.replace('/auth/sign_in');
+        } catch (navError) {
+          try {
+            router.push('/auth/sign_in');
+          } catch (pushError) {
+            console.error('[PROFILE-TAB] Navigation failed:', pushError);
+          }
+        }
+      }, 50);
+    }
+  };
+  
+  return (
+    <HapticTab
+      {...props}
+      onPress={handlePress}
+    />
+  );
+}
+
 export default function TabLayout() {
   const colorScheme = useColorScheme();
   const insets = useSafeAreaInsets();
@@ -80,8 +219,6 @@ export default function TabLayout() {
   const pathname = usePathname();
   const segments = useSegments();
   const router = useRouter();
-  const [currentImageIndex, setCurrentImageIndex] = useState(0);
-  
   // Check if we're on the home screen
   const pathnameStr = String(pathname);
   const isOnHomeScreen = pathnameStr.includes('index') || 
@@ -108,6 +245,43 @@ export default function TabLayout() {
 
   const tabBarHeight = Platform.OS === 'ios' ? 60 + insets.bottom : 60 + insets.bottom;
   
+  // Check if user is navigating to protected pages and redirect to login if not authenticated
+  useEffect(() => {
+    const checkAuth = async () => {
+      const isOnProfilePage = pathnameStr.includes('profile') || 
+                              (segments.length === 2 && segments[0] === '(tabs)' && String(segments[1]) === 'profile');
+      const isOnCategoryPage = pathnameStr.includes('category') || 
+                              (segments.length === 2 && segments[0] === '(tabs)' && String(segments[1]) === 'category');
+      const isOnCreatePage = pathnameStr.includes('create') || 
+                            (segments.length === 2 && segments[0] === '(tabs)' && String(segments[1]) === 'create');
+      
+      if (isOnProfilePage || isOnCategoryPage || isOnCreatePage) {
+        try {
+          const accessToken = await AsyncStorage.getItem('accessToken');
+          if (!accessToken) {
+            // Redirect to login immediately before protected page renders
+            setTimeout(() => {
+              try {
+                router.replace('/auth/sign_in');
+              } catch (navError) {
+                console.error('[TAB-LAYOUT] Navigation error:', navError);
+                try {
+                  router.push('/auth/sign_in');
+                } catch (pushError) {
+                  console.error('[TAB-LAYOUT] Push navigation also failed:', pushError);
+                }
+              }
+            }, 50);
+          }
+        } catch (error) {
+          console.error('[TAB-LAYOUT] Error checking auth:', error);
+        }
+      }
+    };
+    
+    checkAuth();
+  }, [pathnameStr, segments, router]);
+
   // Debug logging
   useEffect(() => {
     console.log('TabLayout - isOnHomeScreen:', isOnHomeScreen, 'currentVideoItem:', currentVideoItem ? 'exists' : 'null', 'pathname:', pathnameStr);
@@ -148,6 +322,7 @@ export default function TabLayout() {
         options={{
           title: 'Category',
           tabBarIcon: ({ color }) => <IconSymbol size={24} name="square.grid.2x2.fill" color={color} />,
+          tabBarButton: CategoryTabButton,
         }}
       />
       <Tabs.Screen
@@ -181,6 +356,7 @@ export default function TabLayout() {
         options={{
           title: 'Profile',
           tabBarIcon: ({ color }) => <IconSymbol size={24} name="person.fill" color={color} />,
+          tabBarButton: ProfileTabButton,
         }}
       />
     </Tabs>
@@ -188,20 +364,6 @@ export default function TabLayout() {
     {/* Bottom Content Overlay - Only show on home screen */}
     {isOnHomeScreen && currentVideoItem && (
       <View style={[styles.bottomContentOverlay, { bottom: tabBarHeight }]} pointerEvents="box-none">
-        {/* Image indicator - positioned above username */}
-        {currentVideoItem.mediaType === 'image' && currentVideoItem.images && currentVideoItem.images.length > 1 && (
-          <View style={styles.imageIndicatorContainer}>
-            {currentVideoItem.images.map((_, idx) => (
-              <View
-                key={idx}
-                style={[
-                  styles.imageIndicator,
-                  currentImageIndex === idx && styles.imageIndicatorActive,
-                ]}
-              />
-            ))}
-          </View>
-        )}
         <View style={styles.userInfo}>
           {/* Country flag above username */}
           {currentVideoItem.countryFlag && (
@@ -365,25 +527,6 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: Platform.OS === 'android' ? 11 : 12,
     fontWeight: '600',
-  },
-  imageIndicatorContainer: {
-    marginBottom: 8,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 6,
-  },
-  imageIndicator: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: 'rgba(255, 255, 255, 0.4)',
-  },
-  imageIndicatorActive: {
-    backgroundColor: '#fff',
-    width: 8,
-    height: 8,
-    borderRadius: 4,
   },
   rightSidebarOverlay: {
     position: 'absolute',
