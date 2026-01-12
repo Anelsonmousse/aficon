@@ -151,6 +151,7 @@ interface UserData {
   username: string;
   displayName: string;
   bio: string;
+  website: string;
   followers: string;
   following: string;
   votes: string;
@@ -178,6 +179,7 @@ export default function ProfileScreen() {
     username: '',
     displayName: '',
     bio: '',
+    website: '',
     followers: '0',
     following: '0',
     votes: '0',
@@ -345,6 +347,7 @@ export default function ProfileScreen() {
             displayName: displayName,
             profilePicture: profilePictureUrl,
             bio: data.bio || '',
+            website: data.website || '',
             followers: formatNumber(data.followers || 0),
             following: formatNumber(data.following || 0),
             votes: formatNumber(data.votes || 0),
@@ -355,17 +358,8 @@ export default function ProfileScreen() {
             accountDetails: data.account_details || null,
           };
           
-          // Only update if data actually changed to prevent unnecessary re-renders
-          if (prevData.id === newData.id &&
-              prevData.username === newData.username &&
-              prevData.followers === newData.followers &&
-              prevData.following === newData.following &&
-              prevData.votes === newData.votes &&
-              prevData.videos === newData.videos &&
-              prevData.balanceAmount === newData.balanceAmount) {
-            return prevData; // Return previous data to prevent re-render
-          }
-          
+          // Always update to ensure UI reflects latest changes (especially after profile edits)
+          // Removed the comparison that was preventing updates when only displayName changed
           return newData;
         });
       } else {
@@ -447,8 +441,11 @@ export default function ProfileScreen() {
           return null;
         }
 
-        // Initial fetch when page comes into focus (if not first load and not in full screen)
-        if (!isFirstLoad.current && fullScreenIndex === null) {
+        // Initial fetch when page comes into focus (if not in full screen)
+        // Always refetch to ensure we have the latest data (e.g., after editing profile)
+        // Fetch immediately when screen comes into focus to get latest data
+        if (fullScreenIndex === null) {
+          // Fetch immediately - no delay needed as useFocusEffect already handles timing
           fetchUserData(false);
         }
 
@@ -946,6 +943,7 @@ export default function ProfileScreen() {
             displayName: displayName,
             profilePicture: profilePictureUrl,
             bio: data.bio || '',
+            website: data.website || '',
             followers: formatNumber(data.followers || 0),
             following: formatNumber(data.following || 0),
             votes: formatNumber(data.votes || 0),
@@ -957,6 +955,8 @@ export default function ProfileScreen() {
           // Only update if data actually changed to prevent unnecessary re-renders
           if (prevData.id === newData.id &&
               prevData.username === newData.username &&
+              prevData.bio === newData.bio &&
+              prevData.website === newData.website &&
               prevData.followers === newData.followers &&
               prevData.following === newData.following &&
               prevData.votes === newData.votes &&
@@ -1176,6 +1176,7 @@ export default function ProfileScreen() {
     statCardNumber: { color: isDark ? '#fff' : '#000' },
     statCardLabel: { color: isDark ? '#999' : '#666' },
     bio: { color: isDark ? '#ccc' : '#333' },
+    website: { color: isDark ? '#20D5EC' : '#20D5EC' },
     tabContainer: { 
       borderBottomColor: isDark ? '#333' : '#f0f0f0',
       backgroundColor: isDark ? '#000' : '#fff',
@@ -2042,6 +2043,16 @@ export default function ProfileScreen() {
             </View>
           )}
 
+          {/* Website Section */}
+          {userData.website && (
+            <View style={styles.websiteSection}>
+              <Ionicons name="link-outline" size={16} color="#20D5EC" style={styles.websiteIcon} />
+              <Text style={[styles.website, dynamicStyles.website]}>
+                {userData.website}
+              </Text>
+            </View>
+          )}
+
           {/* Edit Profile Button */}
           <Pressable 
             style={styles.editButton}
@@ -2182,6 +2193,16 @@ export default function ProfileScreen() {
               style={styles.menuItem}
               onPress={() => {
                 setShowMenuModal(false);
+                router.push({ pathname: '/feedback' as any });
+              }}
+            >
+              <Ionicons name="chatbubble-outline" size={22} color={isDark ? '#fff' : '#000'} />
+              <Text style={[styles.menuItemText, dynamicStyles.menuItemText]}>Feedback</Text>
+            </Pressable>
+            <Pressable 
+              style={styles.menuItem}
+              onPress={() => {
+                setShowMenuModal(false);
                 // Navigate to activity center - to be implemented
               }}
             >
@@ -2242,13 +2263,26 @@ export default function ProfileScreen() {
                 onPress={async () => {
                   setShowLogoutModal(false);
                   try {
+                    // Call logout API endpoint
+                    try {
+                      await fetchWithAuth(buildApiUrl('/api/user/logout/'), {
+                        method: 'POST',
+                        headers: {
+                          'accept': 'application/json',
+                        },
+                      });
+                    } catch (logoutError) {
+                      // Continue with logout even if API call fails
+                      console.error('Error calling logout API:', logoutError);
+                    }
+                    
                     // Clear all AsyncStorage data
                     await AsyncStorage.clear();
                     console.log('All storage data cleared');
                     // Navigate to sign in page
                     router.replace('/auth/sign_in');
                   } catch (error) {
-                    console.error('Error clearing storage:', error);
+                    console.error('Error during logout:', error);
                     // Still navigate to sign in even if clearing fails
                     router.replace('/auth/sign_in');
                   }
@@ -2481,6 +2515,23 @@ const styles = StyleSheet.create({
   bio: {
     fontSize: Platform.OS === 'android' ? 12 : 14,
     color: '#333',
+    lineHeight: Platform.OS === 'android' ? 18 : 20,
+    textAlign: 'center',
+  },
+  websiteSection: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '100%',
+    marginBottom: Platform.OS === 'android' ? 12 : 16,
+    paddingHorizontal: Platform.OS === 'android' ? 2 : 4,
+  },
+  websiteIcon: {
+    marginRight: 6,
+  },
+  website: {
+    fontSize: Platform.OS === 'android' ? 12 : 14,
+    color: '#20D5EC',
     lineHeight: Platform.OS === 'android' ? 18 : 20,
     textAlign: 'center',
   },

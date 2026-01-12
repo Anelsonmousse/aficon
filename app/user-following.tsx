@@ -80,26 +80,29 @@ export default function UserFollowingScreen() {
       if (response.ok) {
         const data: FollowingResponse = await response.json();
         
+        // Ensure data.data exists and is an array
+        const followingData = data?.data || [];
+        
         if (append) {
-          setFollowing(prev => [...prev, ...data.data]);
+          setFollowing(prev => [...prev, ...followingData]);
           // Initialize following states from API response
           const newStates: { [key: number]: boolean } = {};
-          data.data.forEach(user => {
+          followingData.forEach(user => {
             newStates[user.user_id] = user.followed || false;
           });
           setFollowingStates(prev => ({ ...prev, ...newStates }));
         } else {
-          setFollowing(data.data);
+          setFollowing(followingData);
           // Initialize following states from API response
           const initialStates: { [key: number]: boolean } = {};
-          data.data.forEach(user => {
+          followingData.forEach(user => {
             initialStates[user.user_id] = user.followed || false;
           });
           setFollowingStates(initialStates);
         }
 
-        setOffset(currentOffset + data.data.length);
-        setHasMore(data.data.length === limit);
+        setOffset(currentOffset + followingData.length);
+        setHasMore(followingData.length === limit);
       }
     } catch (error) {
       console.error('Error fetching user following:', error);

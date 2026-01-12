@@ -266,48 +266,46 @@ export default function CountryPhoneScreen() {
             setSearchQuery('');
           }}
         >
-          <View style={styles.modalKeyboardView}>
-            <Pressable
-              style={[styles.modalContainer, dynamicStyles.modalContainer]}
-              onPress={(e) => e.stopPropagation()}
-            >
-              <View style={[styles.modalHeader, dynamicStyles.modalHeader]}>
-                <Text style={[styles.modalTitle, dynamicStyles.modalTitle]}>Select Country</Text>
-                <TouchableOpacity
-                  onPress={() => {
-                    setShowCountryPicker(false);
-                    setSearchQuery('');
-                  }}
-                  style={styles.modalCloseButton}
-                >
-                  <MaterialIcons name="close" size={24} color={isDark ? '#fff' : '#000'} />
-                </TouchableOpacity>
-              </View>
+          <Pressable
+            style={[styles.modalContainer, dynamicStyles.modalContainer]}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <View style={[styles.modalHeader, dynamicStyles.modalHeader]}>
+              <Text style={[styles.modalTitle, dynamicStyles.modalTitle]}>Select Country</Text>
+              <TouchableOpacity
+                onPress={() => {
+                  setShowCountryPicker(false);
+                  setSearchQuery('');
+                }}
+                style={styles.modalCloseButton}
+              >
+                <MaterialIcons name="close" size={24} color={isDark ? '#fff' : '#000'} />
+              </TouchableOpacity>
+            </View>
 
-              {/* Search Bar */}
-              <View style={styles.searchContainer}>
-                <MaterialIcons name="search" size={20} color={isDark ? '#999' : '#666'} style={styles.searchIcon} />
-                <TextInput
-                  style={[styles.searchInput, dynamicStyles.searchInput]}
-                  placeholder="Search country..."
-                  placeholderTextColor={isDark ? '#666' : '#999'}
-                  value={searchQuery}
-                  onChangeText={setSearchQuery}
-                />
-              </View>
-
-              {/* Countries List */}
-              <FlatList
-                data={filteredCountries}
-                renderItem={renderCountryItem}
-                keyExtractor={(item) => item.code}
-                style={styles.countriesList}
-                contentContainerStyle={styles.countriesListContent}
-                showsVerticalScrollIndicator={true}
-                keyboardShouldPersistTaps="handled"
+            {/* Search Bar */}
+            <View style={styles.searchContainer}>
+              <MaterialIcons name="search" size={20} color={isDark ? '#999' : '#666'} style={styles.searchIcon} />
+              <TextInput
+                style={[styles.searchInput, dynamicStyles.searchInput]}
+                placeholder="Search country..."
+                placeholderTextColor={isDark ? '#666' : '#999'}
+                value={searchQuery}
+                onChangeText={setSearchQuery}
               />
-            </Pressable>
-          </View>
+            </View>
+
+            {/* Countries List */}
+            <FlatList
+              data={filteredCountries}
+              renderItem={renderCountryItem}
+              keyExtractor={(item) => item.code}
+              style={styles.countriesList}
+              contentContainerStyle={styles.countriesListContent}
+              showsVerticalScrollIndicator={true}
+              keyboardShouldPersistTaps="handled"
+            />
+          </Pressable>
         </Pressable>
       </Modal>
     </SafeAreaView>
@@ -444,14 +442,6 @@ const styles = StyleSheet.create({
     color: 'white',
     fontSize: 16,
     fontWeight: '600',
-  },
-  modalKeyboardView: {
-    justifyContent: 'flex-end',
-    maxHeight: SCREEN_HEIGHT * 0.85,
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
   },
   modalOverlay: {
     flex: 1,

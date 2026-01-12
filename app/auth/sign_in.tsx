@@ -1,4 +1,5 @@
 import { buildApiUrl } from '@/constants/api';
+import { getDeviceToken } from '@/utils/notifications';
 import { FontAwesome, MaterialIcons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
@@ -15,6 +16,7 @@ export default function SignIn() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [userType, setUserType] = useState<'user' | 'sponsor'>('user');
   
   const dynamicStyles = getDynamicStyles(isDark);
 
@@ -33,18 +35,34 @@ export default function SignIn() {
 
     setIsLoading(true);
     try {
+      // Get device token if available
+      const deviceToken = await getDeviceToken();
+
+      // Prepare request body
+      const requestBody: any = {
+        email: email.trim(),
+        password: password,
+      };
+
+      // Add type if sponsor
+      if (userType === 'sponsor') {
+        requestBody.type = 'sponsor';
+      }
+
+      // Add device_token if available
+      if (deviceToken) {
+        requestBody.device_token = deviceToken;
+      }
+
       const response = await fetch(buildApiUrl('/user/direct/login/'), {
         method: 'POST',
         headers: {
           'accept': 'application/json',
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          email: email.trim(),
-          password: password,
-        }),
+        body: JSON.stringify(requestBody),
       });
-
+      
       const data = await response.json();
 
       if (response.ok) {
@@ -69,10 +87,7 @@ export default function SignIn() {
           if (data.email) {
             await AsyncStorage.setItem('userEmail', data.email);
           }
-          
-          console.log('Login successful, user data and tokens stored');
         } catch (storageError) {
-          console.error('Error storing user data:', storageError);
           Alert.alert('Warning', 'Login successful but failed to save login information. Please sign in again.');
         }
 
@@ -107,7 +122,6 @@ export default function SignIn() {
       }
     } catch (error) {
       setIsLoading(false);
-      console.error('Login error:', error);
       Alert.alert('Error', 'Unable to connect to the server. Please check your internet connection and try again.');
     }
   };
@@ -131,6 +145,25 @@ export default function SignIn() {
       >
         <View style={styles.content}>
           <View style={styles.formContainer}>
+            {/* User/Sponsor Switch */}
+            <View style={[styles.switchContainer, dynamicStyles.switchContainer]}>
+              <TouchableOpacity
+                style={[styles.switchOption, userType === 'user' && styles.switchOptionActive]}
+                onPress={() => setUserType('user')}
+              >
+                <Text style={[styles.switchText, dynamicStyles.switchText, userType === 'user' && styles.switchTextActive]}>
+                  User
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.switchOption, userType === 'sponsor' && styles.switchOptionActive]}
+                onPress={() => setUserType('sponsor')}
+              >
+                <Text style={[styles.switchText, dynamicStyles.switchText, userType === 'sponsor' && styles.switchTextActive]}>
+                  Sponsor
+                </Text>
+              </TouchableOpacity>
+            </View>
             <Text style={[styles.label, dynamicStyles.label]}>Email</Text>
             <TextInput
               style={[styles.input, dynamicStyles.input]}
@@ -188,7 +221,7 @@ export default function SignIn() {
               )}
             </TouchableOpacity>
 
-            <View style={styles.dividerContainer}>
+            {/* <View style={styles.dividerContainer}>
               <View style={[styles.line, dynamicStyles.line]} />
               <Text style={[styles.orText, dynamicStyles.orText]}>OR</Text>
               <View style={[styles.line, dynamicStyles.line]} />
@@ -197,7 +230,7 @@ export default function SignIn() {
             <TouchableOpacity style={[styles.googleButton, dynamicStyles.googleButton]} disabled={isLoading}>
               <FontAwesome name="google" size={20} color="#DB4437" />
               <Text style={[styles.googleButtonText, dynamicStyles.googleButtonText]}>Continue with Google</Text>
-            </TouchableOpacity>
+            </TouchableOpacity> */}
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -294,6 +327,35 @@ const styles = StyleSheet.create({
   formContainer: {
     flex: 1,
     paddingTop: 20,
+  },
+  switchContainer: {
+    flexDirection: 'row',
+    backgroundColor: '#f5f5f5',
+    borderRadius: 10,
+    padding: 4,
+    marginBottom: 20,
+    width: '100%',
+    maxWidth: 300,
+    alignSelf: 'center',
+  },
+  switchOption: {
+    flex: 1,
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  switchOptionActive: {
+    backgroundColor: '#20D5EC',
+  },
+  switchText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#666',
+  },
+  switchTextActive: {
+    color: '#fff',
   },
   label: {
     fontSize: 14,

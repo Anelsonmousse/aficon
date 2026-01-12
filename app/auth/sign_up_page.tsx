@@ -94,13 +94,18 @@ export default function SignUpPage() {
       try {
         // Encode email for URL
         const encodedEmail = encodeURIComponent(email.trim());
-        const url = `${buildApiUrl('/user/direct/register')}?email=${encodedEmail}`;
+        // Add user_type as query parameter for sponsors
+        const url = userType === 'sponsor' 
+          ? `${buildApiUrl('/user/direct/register')}?email=${encodedEmail}&user_type=sponsor`
+          : `${buildApiUrl('/user/direct/register')}?email=${encodedEmail}`;
         
-        // Prepare request body with user_type if sponsor
-        const requestBody: { user_type?: string } = {};
-        if (userType === 'sponsor') {
-          requestBody.user_type = 'sponsor';
-        }
+        // Body should be empty string for sponsors, undefined for regular users
+        const requestBody = userType === 'sponsor' ? '' : undefined;
+        
+        console.log('Sign Up - Sending to backend:');
+        console.log('URL:', url);
+        console.log('Method: POST');
+        console.log('Body:', requestBody || '(no body)');
         
         const response = await fetch(url, {
           method: 'POST',
@@ -108,7 +113,7 @@ export default function SignUpPage() {
             'accept': 'application/json',
             'Content-Type': 'application/json',
           },
-          body: userType === 'sponsor' ? JSON.stringify(requestBody) : undefined,
+          body: requestBody,
         });
 
         const data = await response.json();
@@ -236,7 +241,7 @@ export default function SignUpPage() {
                 )}
               </TouchableOpacity>
 
-            {userType === 'user' && (
+            {/* {userType === 'user' && (
               <>
                 <View style={styles.dividerContainer}>
                   <View style={[styles.line, dynamicStyles.line]} />
@@ -249,7 +254,7 @@ export default function SignUpPage() {
                   <Text style={[styles.googleButtonText, dynamicStyles.googleButtonText]}>Continue with Google</Text>
                 </TouchableOpacity>
               </>
-            )}
+            )} */}
 
             <Text style={[styles.termsText, dynamicStyles.termsText]}>
               By continuing, you agree to Africon's{' '}

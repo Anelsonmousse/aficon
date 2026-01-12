@@ -6,6 +6,7 @@ interface VideoItemData {
   caption: string;
   countryFlag?: string;
   categoryName?: string;
+  categoryId?: number;
   userId: string;
   profilePicture?: string;
   followed?: boolean;
@@ -15,6 +16,8 @@ interface VideoItemData {
   comments?: string;
   isVoted?: boolean;
   isBookmarked?: boolean;
+  type?: 'post' | 'ad';
+  link?: string;
 }
 
 interface ActionHandlers {

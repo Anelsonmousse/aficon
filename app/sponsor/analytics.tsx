@@ -561,3 +561,4 @@ const getDynamicStyles = (isDark: boolean) => StyleSheet.create({
   },
 });
 
+

@@ -1,7 +1,9 @@
+import { buildApiUrl, fetchWithAuth } from '@/constants/api';
 import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
-import { useState, useEffect } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { useState, useEffect, useCallback } from 'react';
+import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '@/contexts/ThemeContext';
 
@@ -13,7 +15,74 @@ export default function SettingsScreen() {
   const isDark = effectiveTheme === 'dark';
   
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
-  const [emailNotifications, setEmailNotifications] = useState(false);
+  const [isLoadingSettings, setIsLoadingSettings] = useState(true);
+  const [isUpdatingSettings, setIsUpdatingSettings] = useState(false);
+
+  // Fetch settings from API
+  const fetchSettings = useCallback(async () => {
+    try {
+      setIsLoadingSettings(true);
+      const response = await fetchWithAuth(buildApiUrl('/api/settings/'), {
+        method: 'GET',
+        headers: {
+          'accept': 'application/json',
+        },
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        setNotificationsEnabled(data.push_notification || false);
+      } else {
+        // If settings don't exist yet, defaults will be used
+        console.error('Error fetching settings:', response.status);
+      }
+    } catch (error) {
+      console.error('Error fetching settings:', error);
+      // Use defaults if fetch fails
+    } finally {
+      setIsLoadingSettings(false);
+    }
+  }, []);
+
+  // Update push notification setting
+  const handlePushNotificationToggle = async (value: boolean) => {
+    setIsUpdatingSettings(true);
+    try {
+      const response = await fetchWithAuth(buildApiUrl('/api/settings/'), {
+        method: 'PUT',
+        headers: {
+          'accept': 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          push_notification: value,
+        }),
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        setNotificationsEnabled(data.push_notification || false);
+      } else {
+        const errorData = await response.json().catch(() => ({}));
+        const errorMsg = errorData.detail || errorData.message || 'Failed to update settings';
+        Alert.alert('Error', errorMsg);
+        // Revert the toggle if update failed
+        setNotificationsEnabled(!value);
+      }
+    } catch (error) {
+      console.error('Error updating settings:', error);
+      Alert.alert('Error', 'Failed to update settings. Please try again.');
+      // Revert the toggle if update failed
+      setNotificationsEnabled(!value);
+    } finally {
+      setIsUpdatingSettings(false);
+    }
+  };
+
+  // Fetch settings on mount
+  useEffect(() => {
+    fetchSettings();
+  }, [fetchSettings]);
 
   const dynamicStyles = {
     safeArea: { backgroundColor: isDark ? '#000' : '#fff' },
@@ -43,15 +112,7 @@ export default function SettingsScreen() {
           subtext: 'Receive notifications on your device',
           type: 'switch',
           value: notificationsEnabled,
-          onToggle: setNotificationsEnabled,
-        },
-        {
-          id: 'email',
-          title: 'Email Notifications',
-          subtext: 'Receive notifications via email',
-          type: 'switch',
-          value: emailNotifications,
-          onToggle: setEmailNotifications,
+          onToggle: handlePushNotificationToggle,
         },
       ],
     },
@@ -137,7 +198,12 @@ export default function SettingsScreen() {
           style={styles.content}
           showsVerticalScrollIndicator={false}
         >
-          {settingsSections.map((section, sectionIndex) => (
+          {isLoadingSettings ? (
+            <View style={styles.loadingContainer}>
+              <ActivityIndicator size="large" color="#20D5EC" />
+            </View>
+          ) : (
+            settingsSections.map((section, sectionIndex) => (
             <View key={sectionIndex} style={styles.sectionContainer}>
               <Text style={[styles.sectionTitle, dynamicStyles.sectionTitle]}>{section.title}</Text>
               <View style={[styles.section, dynamicStyles.section]}>
@@ -166,12 +232,19 @@ export default function SettingsScreen() {
                     </View>
                     <View style={styles.settingItemRight}>
                       {item.type === 'switch' && (
-                        <Switch
-                          value={item.value}
-                          onValueChange={item.onToggle}
-                          trackColor={{ false: isDark ? '#333' : '#e0e0e0', true: '#20D5EC' }}
-                          thumbColor={item.value ? '#fff' : '#f4f3f4'}
-                        />
+                        <>
+                          {isUpdatingSettings ? (
+                            <ActivityIndicator size="small" color="#20D5EC" />
+                          ) : (
+                            <Switch
+                              value={item.value}
+                              onValueChange={item.onToggle}
+                              trackColor={{ false: isDark ? '#333' : '#e0e0e0', true: '#20D5EC' }}
+                              thumbColor={item.value ? '#fff' : '#f4f3f4'}
+                              disabled={isUpdatingSettings}
+                            />
+                          )}
+                        </>
                       )}
                       {item.type === 'option' && (
                         <View style={[
@@ -191,7 +264,8 @@ export default function SettingsScreen() {
                 ))}
               </View>
             </View>
-          ))}
+            ))
+          )}
         </ScrollView>
       </View>
     </SafeAreaView>
@@ -289,6 +363,12 @@ const styles = StyleSheet.create({
     width: 10,
     height: 10,
     borderRadius: 5,
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    minHeight: 200,
   },
 });
 

@@ -10,7 +10,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Dimensions, FlatList, GestureResponderEvent, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Animated, Dimensions, FlatList, GestureResponderEvent, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const { width, height } = Dimensions.get('window');
@@ -60,7 +60,38 @@ interface Post {
   updated_at: string;
 }
 
-interface PostsResponse {
+interface Ad {
+  id: number;
+  description: string;
+  country: string | null;
+  link: string;
+  user_id: number;
+  clicks: number;
+  views: number;
+  source_media: string;
+  hls_media: string | null;
+  transcoded: boolean;
+  user_info: PostUserInfo;
+  images: any;
+  state: string;
+  competition_id: number | null;
+  user_plan_id: number;
+  category_info: { id: number | null; name: string | null };
+  thumbnail: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface FYPItem {
+  type: 'post' | 'ad';
+  data: Post | Ad;
+}
+
+interface FYPResponse {
+  data: FYPItem[];
+}
+
+interface OpenPostsResponse {
   data: Post[];
   total_count: number;
 }
@@ -88,6 +119,10 @@ interface VideoItem {
   user_name: string; // Store user_name without @ for comparison
   countryFlag?: string; // Country flag emoji
   categoryName?: string; // Category name
+  categoryId?: number; // Category ID
+  type?: 'post' | 'ad'; // Item type
+  link?: string; // Link for ads
+  thumbnail?: string; // Thumbnail URL for buffering display
 }
 
 interface CommentUserInfo {
@@ -222,6 +257,54 @@ const getHlsUrl = (hlsMedia: string | null): string | null => {
 
   // No caching helper functions - all videos play directly from HLS
 
+// Ad Scroll Indicator with bouncing animation
+const AdScrollIndicator = ({ isWatched }: { isWatched: boolean }) => {
+  const bounceAnim = useRef(new Animated.Value(0)).current;
+  
+  useEffect(() => {
+    if (!isWatched) {
+      // Bouncing animation
+      const bounce = Animated.loop(
+        Animated.sequence([
+          Animated.timing(bounceAnim, {
+            toValue: 1,
+            duration: 500,
+            useNativeDriver: true,
+          }),
+          Animated.timing(bounceAnim, {
+            toValue: 0,
+            duration: 500,
+            useNativeDriver: true,
+          }),
+        ])
+      );
+      bounce.start();
+      return () => bounce.stop();
+    } else {
+      bounceAnim.setValue(0);
+    }
+  }, [isWatched, bounceAnim]);
+  
+  const translateY = bounceAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, -10],
+  });
+  
+  return (
+    <Animated.View
+      style={[
+        styles.adScrollIndicator,
+        { transform: [{ translateY }] },
+      ]}
+      pointerEvents="none"
+    >
+      <Text style={styles.adScrollIndicatorText}>
+        {isWatched ? 'You can scroll now' : 'Scroll is disabled until ad is done playing'}
+      </Text>
+    </Animated.View>
+  );
+};
+
 // Memoized Upload Status Component - Completely isolated from video playback
 const UploadStatusIndicator = memo(({ uploadStatus }: { uploadStatus: any }) => {
   if (!uploadStatus.status) return null;
@@ -266,12 +349,18 @@ export default function HomeScreen() {
   const [isLoadingVideos, setIsLoadingVideos] = useState(false); // Start as false to allow UI to render immediately
   const [isSponsor, setIsSponsor] = useState(false);
   const [showSponsorDashboard, setShowSponsorDashboard] = useState(false);
+  const videoDataRef = useRef<VideoItem[]>([]); // Ref for videoData to access in callbacks
+  const [watchedAds, setWatchedAds] = useState<Set<string>>(new Set()); // Track which ads have been watched
 
   // Update video data when vote/bookmark state changes
   const updateVideoData = useCallback((videoId: string, updates: Partial<VideoItem>) => {
-    setVideoData(prev => prev.map(video => 
-      video.id === videoId ? { ...video, ...updates } : video
-    ));
+    setVideoData(prev => {
+      const newData = prev.map(video => 
+        video.id === videoId ? { ...video, ...updates } : video
+      );
+      videoDataRef.current = newData;
+      return newData;
+    });
   }, []);
   
   // No memory cache - play directly from HLS
@@ -332,18 +421,18 @@ export default function HomeScreen() {
       // Clear user details and switch to open endpoint without showing loader
       // Reset to open endpoint (already using it, but refresh the data)
       setPostsOffset(0);
+      postsOffsetRef.current = 0; // Reset ref as well
       setHasMorePosts(true);
       // Fetch posts quietly without showing loader
       const fetchPostsQuietly = async (offset: number = 0) => {
         try {
-          // Check if user has access token - use authenticated endpoint if available
+          // Use FYP endpoint for logged in users, open endpoint for non-logged in users
           const accessToken = await AsyncStorage.getItem('accessToken');
-          const endpoint = accessToken 
-            ? 'api/activites/posts/' 
-            : 'api/activites/posts/open/';
+          const isLoggedIn = !!accessToken;
+          const endpoint = isLoggedIn ? 'api/activites/fyp/' : 'api/activites/posts/open/';
           
           const url = `${buildApiUrl(endpoint)}?limit=4&offset=${offset}`;
-          console.log(`[POSTS] Using ${accessToken ? 'AUTHENTICATED' : 'PUBLIC/OPEN'} endpoint (quietly):`, url);
+          console.log(`[${isLoggedIn ? 'FYP' : 'OPEN'}] Using ${isLoggedIn ? 'FYP' : 'open'} endpoint (quietly):`, url);
           
           const response = accessToken
             ? await fetchWithAuth(url, {
@@ -359,48 +448,143 @@ export default function HomeScreen() {
                 },
               });
 
-          const data: PostsResponse = await response.json();
+          // Check content type before parsing JSON
+          const contentType = response.headers.get('content-type');
+          let data: FYPResponse | OpenPostsResponse;
+          
+          if (contentType && contentType.includes('application/json')) {
+            try {
+              data = await response.json();
+            } catch (jsonError) {
+              console.error(`[${isLoggedIn ? 'FYP' : 'OPEN'}-REFRESH] Error parsing JSON response:`, jsonError);
+              const responseText = await response.text().catch(() => 'Unable to read response');
+              console.error(`[${isLoggedIn ? 'FYP' : 'OPEN'}-REFRESH] Response text:`, responseText.substring(0, 200));
+              return;
+            }
+          } else {
+            const responseText = await response.text().catch(() => 'Unknown error');
+            console.error(`[${isLoggedIn ? 'FYP' : 'OPEN'}-REFRESH] Non-JSON response received:`, responseText.substring(0, 200));
+            return;
+          }
 
           if (response.ok && data.data) {
-            // Map API posts to video items
-            const mappedVideos: VideoItem[] = data.data.map((post) => {
-              // Video post: Use progressive MP4 from transformed hls_media
-              const hlsUrl = getHlsUrl(post.hls_media);
-              const videoUrl = hlsUrl ? buildStorageUrl(hlsUrl) : (post.source_media ? buildStorageUrl(post.source_media) : null);
-              // Use original HLS for adaptive streaming
-              const finalVideoUrl = videoUrl || '';
-              // Store source_media URL for downloading
-              const sourceMediaUrl = post.source_media ? convertGsUrlToHttps(buildStorageUrl(post.source_media)) : undefined;
-              
-              return {
-                id: post.id.toString(),
-                userId: post.user_id.toString(),
-                videoUrl: finalVideoUrl, // HLS manifest
-                hlsUrl: videoUrl || undefined, // HLS URL
-                mp4Url: videoUrl || undefined, // HLS URL (backward compat)
-                sourceMediaUrl: sourceMediaUrl, // Original MP4 for downloading
-                dashUrl: undefined, // No longer using DASH
-                username: `@${post.user_info.user_name}`,
-                user_name: post.user_info.user_name, // Store without @ for comparison
-                caption: post.description || '',
-                likes: formatNumber(post.likes),
-                comments: formatNumber(post.comments),
-                saves: formatNumber(post.saves),
-                votes: formatNumber(post.votes),
-                music: post.category_info.name || '',
-                profilePicture: post.user_info.profile_picture ? buildStorageUrl(post.user_info.profile_picture) : undefined,
-                liked: post.liked || false,
-                saved: post.saved || false,
-                voted: post.voted || false,
-                followed: post.followed || false,
-                countryFlag: getCountryFlag(post.user_info.country),
-                categoryName: post.category_info.name,
-              };
-            });
+            // Map API items to video items
+            // For logged in users: FYP format with type and data
+            // For non-logged in users: Direct posts array
+            const mappedVideos: VideoItem[] = isLoggedIn
+              ? (data as FYPResponse).data.map((item) => {
+                  if (item.type === 'post') {
+                    const post = item.data as Post;
+                // Video post: Use progressive MP4 from transformed hls_media
+                const hlsUrl = getHlsUrl(post.hls_media);
+                const videoUrl = hlsUrl ? buildStorageUrl(hlsUrl) : (post.source_media ? buildStorageUrl(post.source_media) : null);
+                // Use original HLS for adaptive streaming
+                const finalVideoUrl = videoUrl || '';
+                // Store source_media URL for downloading
+                const sourceMediaUrl = post.source_media ? convertGsUrlToHttps(buildStorageUrl(post.source_media)) : undefined;
+                
+                return {
+                  id: (post.id ?? 0).toString(),
+                  userId: (post.user_id ?? 0).toString(),
+                  videoUrl: finalVideoUrl, // HLS manifest
+                  hlsUrl: videoUrl || undefined, // HLS URL
+                  mp4Url: videoUrl || undefined, // HLS URL (backward compat)
+                  sourceMediaUrl: sourceMediaUrl, // Original MP4 for downloading
+                  dashUrl: undefined, // No longer using DASH
+                  username: `@${post.user_info.user_name}`,
+                  user_name: post.user_info.user_name, // Store without @ for comparison
+                  caption: post.description || '',
+                  likes: formatNumber(post.likes),
+                  comments: formatNumber(post.comments),
+                  saves: formatNumber(post.saves),
+                  votes: formatNumber(post.votes),
+                  music: post.category_info.name || '',
+                  profilePicture: post.user_info.profile_picture ? buildStorageUrl(post.user_info.profile_picture) : undefined,
+                  liked: post.liked || false,
+                  saved: post.saved || false,
+                  voted: post.voted || false,
+                  followed: post.followed || false,
+                  countryFlag: getCountryFlag(post.user_info.country),
+                  categoryName: post.category_info.name,
+                  categoryId: post.category_info.id,
+                  type: 'post' as const,
+                };
+              } else {
+                // Handle ad
+                const ad = item.data as Ad;
+                const hlsUrl = getHlsUrl(ad.hls_media);
+                const videoUrl = hlsUrl ? buildStorageUrl(hlsUrl) : (ad.source_media ? buildStorageUrl(ad.source_media) : null);
+                const finalVideoUrl = videoUrl || '';
+                
+                return {
+                  id: (ad.id ?? 0).toString(),
+                  userId: (ad.user_id ?? 0).toString(),
+                  videoUrl: finalVideoUrl,
+                  hlsUrl: videoUrl || undefined,
+                  mp4Url: videoUrl || undefined,
+                  username: `@${ad.user_info.user_name}`,
+                  user_name: ad.user_info.user_name,
+                  caption: ad.description || '',
+                  likes: '0',
+                  comments: '0',
+                  saves: '0',
+                  votes: '0',
+                  music: '',
+                  profilePicture: ad.user_info.profile_picture ? buildStorageUrl(ad.user_info.profile_picture) : undefined,
+                  liked: false,
+                  saved: false,
+                  voted: false,
+                  followed: false,
+                  countryFlag: getCountryFlag(ad.user_info.country),
+                  categoryName: undefined,
+                  categoryId: undefined,
+                  type: 'ad' as const,
+                  link: ad.link,
+                  thumbnail: ad.thumbnail ? buildStorageUrl(ad.thumbnail) : undefined,
+                };
+              }
+            })
+              : (data as OpenPostsResponse).data.map((post) => {
+                  // Map open endpoint posts (direct post objects, no type/data wrapper)
+                  const hlsUrl = getHlsUrl(post.hls_media);
+                  const videoUrl = hlsUrl ? buildStorageUrl(hlsUrl) : (post.source_media ? buildStorageUrl(post.source_media) : null);
+                  const finalVideoUrl = videoUrl || '';
+                  const sourceMediaUrl = post.source_media ? convertGsUrlToHttps(buildStorageUrl(post.source_media)) : undefined;
+                  
+                  return {
+                    id: (post.id ?? 0).toString(),
+                    userId: (post.user_id ?? 0).toString(),
+                    videoUrl: finalVideoUrl,
+                    hlsUrl: videoUrl || undefined,
+                    mp4Url: videoUrl || undefined,
+                    sourceMediaUrl: sourceMediaUrl,
+                    dashUrl: undefined,
+                    username: `@${post.user_info.user_name}`,
+                    user_name: post.user_info.user_name,
+                    caption: post.description || '',
+                    likes: formatNumber(post.likes),
+                    comments: formatNumber(post.comments),
+                    saves: formatNumber(post.saves),
+                    votes: formatNumber(post.votes),
+                    music: post.category_info.name || '',
+                    profilePicture: post.user_info.profile_picture ? buildStorageUrl(post.user_info.profile_picture) : undefined,
+                    liked: post.liked || false,
+                    saved: post.saved || false,
+                    voted: post.voted || false,
+                    followed: post.followed || false,
+                    countryFlag: getCountryFlag(post.user_info.country),
+                    categoryName: post.category_info.name,
+                    categoryId: post.category_info.id,
+                    type: 'post' as const,
+                    thumbnail: post.thumbnail ? buildStorageUrl(post.thumbnail) : undefined,
+                  };
+                });
 
             setVideoData(mappedVideos);
-            // Offset increments by 6 (limit) for next page
-            setPostsOffset(offset + 4);
+            // Offset increments by 4 (limit) for next page
+            const newOffset = offset + 4;
+            setPostsOffset(newOffset);
+            postsOffsetRef.current = newOffset; // Update ref as well
             setHasMorePosts(mappedVideos.length === 4);
           }
         } catch (error) {
@@ -420,9 +604,18 @@ export default function HomeScreen() {
   }, []);
 
   // Get user IP address and location, save it, and only update when IP changes
+  // Only check location when user is NOT logged in
   useEffect(() => {
     const getUserIPAndLocation = async () => {
       try {
+        // Check if user is logged in - skip IP location check if logged in
+        const accessToken = await AsyncStorage.getItem('accessToken');
+        if (accessToken) {
+          console.log('✅ User is logged in - skipping IP location check');
+          return;
+        }
+        
+        // User is not logged in - proceed with IP location check
         // First, get the user's IP address
         const ipResponse = await fetch('https://api.ipify.org?format=json');
         const ipData = await ipResponse.json();
@@ -458,6 +651,13 @@ export default function HomeScreen() {
         console.error('❌ Error fetching IP address or location:', error);
         // Fallback to alternative IP service
         try {
+          // Check again if user is logged in before fallback
+          const accessToken = await AsyncStorage.getItem('accessToken');
+          if (accessToken) {
+            console.log('✅ User is logged in - skipping IP location check (fallback)');
+            return;
+          }
+          
           const fallbackResponse = await fetch('https://api.ip.sb/ip');
           const ip = await fallbackResponse.text();
           const userIP = ip.trim();
@@ -534,6 +734,7 @@ export default function HomeScreen() {
       
       // Reset offset and fetch fresh posts
       setPostsOffset(0);
+      postsOffsetRef.current = 0; // Reset ref as well
       setHasMorePosts(true);
       fetchPosts(0, false).finally(() => {
         setIsRefreshing(false);
@@ -542,6 +743,7 @@ export default function HomeScreen() {
   }, [isRefreshing]);
 
   const [postsOffset, setPostsOffset] = useState(0);
+  const postsOffsetRef = useRef(0); // Use ref to track current offset to avoid stale closures
   const [hasMorePosts, setHasMorePosts] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
 
@@ -554,14 +756,13 @@ export default function HomeScreen() {
         setIsLoadingMore(true);
       }
 
-      // Check if user has access token - use authenticated endpoint if available
+      // Use FYP endpoint for logged in users, open endpoint for non-logged in users
       const accessToken = await AsyncStorage.getItem('accessToken');
-      const endpoint = accessToken 
-        ? 'api/activites/posts/' 
-        : 'api/activites/posts/open/';
+      const isLoggedIn = !!accessToken;
+      const endpoint = isLoggedIn ? 'api/activites/fyp/' : 'api/activites/posts/open/';
       
       const url = `${buildApiUrl(endpoint)}?limit=4&offset=${offset}`;
-      console.log(`[POSTS] Using ${accessToken ? 'AUTHENTICATED' : 'PUBLIC/OPEN'} endpoint:`, url);
+      console.log(`[${isLoggedIn ? 'FYP' : 'OPEN'}] Using ${isLoggedIn ? 'FYP' : 'open'} endpoint:`, url);
       
       const response = accessToken
         ? await fetchWithAuth(url, {
@@ -577,44 +778,152 @@ export default function HomeScreen() {
             },
           });
 
-      const data: PostsResponse = await response.json();
+      // Check content type before parsing JSON
+      const contentType = response.headers.get('content-type');
+      let data: FYPResponse | OpenPostsResponse;
+      
+      if (contentType && contentType.includes('application/json')) {
+        try {
+          data = await response.json();
+        } catch (jsonError) {
+          console.error(`[${isLoggedIn ? 'FYP' : 'OPEN'}] Error parsing JSON response:`, jsonError);
+          // Try to get response text for debugging
+          const responseText = await response.text().catch(() => 'Unable to read response');
+          console.error(`[${isLoggedIn ? 'FYP' : 'OPEN'}] Response text:`, responseText.substring(0, 200));
+          
+          if (!append) {
+            setIsLoadingVideos(false);
+          } else {
+            setIsLoadingMore(false);
+          }
+          return;
+        }
+      } else {
+        // Response is not JSON, likely an error page
+        const responseText = await response.text().catch(() => 'Unknown error');
+        console.error(`[${isLoggedIn ? 'FYP' : 'OPEN'}] Non-JSON response received:`, responseText.substring(0, 200));
+        
+        if (!append) {
+          setIsLoadingVideos(false);
+        } else {
+          setIsLoadingMore(false);
+        }
+        return;
+      }
 
       if (response.ok && data.data) {
-        // Map API posts to video items
-        const mappedVideos: VideoItem[] = data.data.map((post) => {
-          // Video post: Use progressive MP4 from transformed hls_media
-          const hlsUrl = getHlsUrl(post.hls_media);
-          const videoUrl = hlsUrl ? buildStorageUrl(hlsUrl) : (post.source_media ? buildStorageUrl(post.source_media) : null);
-          // Use original HLS for adaptive streaming
-          const finalVideoUrl = videoUrl || '';
-          // Store source_media URL for downloading
-          const sourceMediaUrl = post.source_media ? convertGsUrlToHttps(buildStorageUrl(post.source_media)) : undefined;
-          
-          return {
-            id: post.id.toString(),
-            userId: post.user_id.toString(),
-            videoUrl: finalVideoUrl, // HLS manifest
-            hlsUrl: videoUrl || undefined, // HLS URL
-            mp4Url: videoUrl || undefined, // HLS URL (backward compat)
-            sourceMediaUrl: sourceMediaUrl, // Original MP4 for downloading
-            dashUrl: undefined, // No longer using DASH
-            username: `@${post.user_info.user_name}`,
-            user_name: post.user_info.user_name, // Store without @ for comparison
-            caption: post.description || '',
-            likes: formatNumber(post.likes),
-            comments: formatNumber(post.comments),
-            saves: formatNumber(post.saves),
-            votes: formatNumber(post.votes),
-            music: post.category_info.name || '',
-            profilePicture: post.user_info.profile_picture ? buildStorageUrl(post.user_info.profile_picture) : undefined,
-            liked: post.liked || false,
-            saved: post.saved || false,
-            voted: post.voted || false,
-            followed: post.followed || false,
-            countryFlag: getCountryFlag(post.user_info.country),
-            categoryName: post.category_info.name,
-          };
-        });
+        // Map API items to video items
+        // For logged in users: FYP format with type and data
+        // For non-logged in users: Direct posts array
+        const mappedVideos: VideoItem[] = isLoggedIn
+          ? (data as FYPResponse).data.map((item) => {
+              if (item.type === 'post') {
+                const post = item.data as Post;
+            // Video post: Use progressive MP4 from transformed hls_media
+            const hlsUrl = getHlsUrl(post.hls_media);
+            const videoUrl = hlsUrl ? buildStorageUrl(hlsUrl) : (post.source_media ? buildStorageUrl(post.source_media) : null);
+            // Use original HLS for adaptive streaming
+            const finalVideoUrl = videoUrl || '';
+            // Store source_media URL for downloading
+            const sourceMediaUrl = post.source_media ? convertGsUrlToHttps(buildStorageUrl(post.source_media)) : undefined;
+            
+            return {
+              id: (post.id ?? 0).toString(),
+              userId: (post.user_id ?? 0).toString(),
+              videoUrl: finalVideoUrl, // HLS manifest
+              hlsUrl: videoUrl || undefined, // HLS URL
+              mp4Url: videoUrl || undefined, // HLS URL (backward compat)
+              sourceMediaUrl: sourceMediaUrl, // Original MP4 for downloading
+              dashUrl: undefined, // No longer using DASH
+              username: `@${post.user_info.user_name}`,
+              user_name: post.user_info.user_name, // Store without @ for comparison
+              caption: post.description || '',
+              likes: formatNumber(post.likes),
+              comments: formatNumber(post.comments),
+              saves: formatNumber(post.saves),
+              votes: formatNumber(post.votes),
+              music: post.category_info.name || '',
+              profilePicture: post.user_info.profile_picture ? buildStorageUrl(post.user_info.profile_picture) : undefined,
+              liked: post.liked || false,
+              saved: post.saved || false,
+              voted: post.voted || false,
+              followed: post.followed || false,
+              countryFlag: getCountryFlag(post.user_info.country),
+              categoryName: post.category_info.name,
+              categoryId: post.category_info.id,
+              type: 'post' as const,
+              thumbnail: post.thumbnail ? buildStorageUrl(post.thumbnail) : undefined,
+            };
+          } else {
+            // Handle ad
+            const ad = item.data as Ad;
+            const hlsUrl = getHlsUrl(ad.hls_media);
+            const videoUrl = hlsUrl ? buildStorageUrl(hlsUrl) : (ad.source_media ? buildStorageUrl(ad.source_media) : null);
+            const finalVideoUrl = videoUrl || '';
+            
+            return {
+              id: (ad.id ?? 0).toString(),
+              userId: (ad.user_id ?? 0).toString(),
+              videoUrl: finalVideoUrl,
+              hlsUrl: videoUrl || undefined,
+              mp4Url: videoUrl || undefined,
+              username: `@${ad.user_info.user_name}`,
+              user_name: ad.user_info.user_name,
+              caption: ad.description || '',
+              likes: '0',
+              comments: '0',
+              saves: '0',
+              votes: '0',
+              music: '',
+              profilePicture: ad.user_info.profile_picture ? buildStorageUrl(ad.user_info.profile_picture) : undefined,
+              liked: false,
+              saved: false,
+              voted: false,
+              followed: false,
+              countryFlag: getCountryFlag(ad.user_info.country),
+              categoryName: undefined,
+              categoryId: undefined,
+              type: 'ad' as const,
+              link: ad.link,
+              thumbnail: ad.thumbnail ? buildStorageUrl(ad.thumbnail) : undefined,
+            };
+          }
+        })
+          : (data as OpenPostsResponse).data.map((post) => {
+              // Map open endpoint posts (direct post objects, no type/data wrapper)
+              const hlsUrl = getHlsUrl(post.hls_media);
+              const videoUrl = hlsUrl ? buildStorageUrl(hlsUrl) : (post.source_media ? buildStorageUrl(post.source_media) : null);
+              const finalVideoUrl = videoUrl || '';
+              const sourceMediaUrl = post.source_media ? convertGsUrlToHttps(buildStorageUrl(post.source_media)) : undefined;
+              
+              return {
+                id: (post.id ?? 0).toString(),
+                userId: (post.user_id ?? 0).toString(),
+                videoUrl: finalVideoUrl,
+                hlsUrl: videoUrl || undefined,
+                mp4Url: videoUrl || undefined,
+                sourceMediaUrl: sourceMediaUrl,
+                dashUrl: undefined,
+                username: `@${post.user_info.user_name}`,
+                user_name: post.user_info.user_name,
+                caption: post.description || '',
+                likes: formatNumber(post.likes),
+                comments: formatNumber(post.comments),
+                saves: formatNumber(post.saves),
+                votes: formatNumber(post.votes),
+                music: post.category_info.name || '',
+                profilePicture: post.user_info.profile_picture ? buildStorageUrl(post.user_info.profile_picture) : undefined,
+                liked: post.liked || false,
+                saved: post.saved || false,
+                voted: post.voted || false,
+                followed: post.followed || false,
+                countryFlag: getCountryFlag(post.user_info.country),
+                categoryName: post.category_info.name,
+                categoryId: post.category_info.id,
+                type: 'post' as const,
+                thumbnail: post.thumbnail ? buildStorageUrl(post.thumbnail) : undefined,
+              };
+            });
 
         if (append) {
           setVideoData(prev => [...prev, ...mappedVideos]);
@@ -623,9 +932,12 @@ export default function HomeScreen() {
         }
 
         // Update offset and check if there are more posts
-        // Offset increments by 6 (limit) for next page
-        setPostsOffset(offset + 6);
+        // Offset increments by 4 (limit) for next page
+        const newOffset = offset + 4;
+        setPostsOffset(newOffset);
+        postsOffsetRef.current = newOffset; // Update ref immediately
         setHasMorePosts(mappedVideos.length === 4);
+        console.log('📊 Updated offset:', newOffset, 'Has more:', mappedVideos.length === 4);
       }
     } catch (error) {
       console.error('Error fetching posts:', error);
@@ -1032,15 +1344,18 @@ export default function HomeScreen() {
     }
   };
 
-  const VideoItem = ({ item, index, navBarHeight, onVideoUpdate }: { 
+  const VideoItem = ({ item, index, navBarHeight, onVideoUpdate, onAdComplete, isAdWatched }: { 
     item: VideoItem, 
     index: number, 
     navBarHeight: number,
     onVideoUpdate?: (videoId: string, updates: Partial<VideoItem>) => void,
+    onAdComplete?: (adId: string) => void,
+    isAdWatched?: boolean,
   }) => {
     const router = useRouter();
     const { setActionHandlers } = useVideo();
     const [isPlaying, setIsPlaying] = useState(false);
+    const [isBuffering, setIsBuffering] = useState(false);
     const [showSeekBar, setShowSeekBar] = useState(false);
     const [position, setPosition] = useState(0);
     const [duration, setDuration] = useState(0);
@@ -1082,6 +1397,7 @@ export default function HomeScreen() {
     const touchStartX = useRef<number | null>(null);
     const touchStartY = useRef<number | null>(null);
     const lastVideoIdRef = useRef<string | null>(null);
+    const watchedVideosRef = useRef<Set<string>>(new Set()); // Track which videos have been marked as watched
     // Use HLS manifest for adaptive streaming
     const hlsUrl = (item.hlsUrl || item.mp4Url || item.videoUrl) ? convertGsUrlToHttps((item.hlsUrl || item.mp4Url || item.videoUrl)!) : null;
     
@@ -1135,23 +1451,72 @@ useEffect(() => {
         hasInitiatedPlayRef.current = false;
         isManuallyPausedRef.current = false;
         setIsPlaying(false);
+        setIsBuffering(true); // Start with buffering state when video changes
       }
     }, [item.id, index]);
+
+    // Mark video as watched when it starts playing
+    const markVideoAsWatched = async (postId: string) => {
+      try {
+        // Check if already marked as watched
+        if (watchedVideosRef.current.has(postId)) {
+          return;
+        }
+
+        // Check if user is logged in
+        const accessToken = await AsyncStorage.getItem('accessToken');
+        if (!accessToken) {
+          return; // Only mark as watched for logged-in users
+        }
+
+        // Mark as watched immediately to prevent duplicate calls
+        watchedVideosRef.current.add(postId);
+
+        const response = await fetchWithAuth(buildApiUrl('api/activites/watch/'), {
+          method: 'POST',
+          headers: {
+            'accept': 'application/json',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            post_id: parseInt(postId),
+          }),
+        });
+
+        if (response.ok) {
+          // 200 status - successfully marked as watched
+          console.log(`✅ Video ${postId} marked as watched`);
+        } else if (response.status === 500) {
+          // 500 status - video already marked as watched, handle gracefully
+          console.log(`ℹ️ Video ${postId} already marked as watched (500)`);
+        } else {
+          // Other error - remove from set so it can be retried if needed
+          watchedVideosRef.current.delete(postId);
+          console.log(`⚠️ Failed to mark video ${postId} as watched: ${response.status}`);
+        }
+      } catch (error) {
+        // On error, remove from set so it can be retried
+        watchedVideosRef.current.delete(postId);
+        console.error(`❌ Error marking video ${postId} as watched:`, error);
+      }
+    };
     
     
     // Memoize the player config callback
     const playerConfigCallback = useMemo(() => {
       return (player: any) => {
-        player.loop = true;
+        // Disable loop for ads so they can complete
+        player.loop = item.type !== 'ad';
         player.muted = false;
       };
-    }, []);
+    }, [item.type]);
     
     // Create player with source from state
     // Using state ensures player recreates when source changes (cache vs live)
     // Only create player if we have a valid source URL
     const playerSource = videoSourceState && videoSourceState.trim() ? videoSourceState : (hlsUrl || item.videoUrl || '');
-    const player = useVideoPlayer(playerSource, playerConfigCallback);
+    // Only create player if we have a valid non-empty source
+    const player = useVideoPlayer(playerSource && playerSource.trim() ? playerSource : '', playerConfigCallback);
     
     // Log video URL when player is created
     useEffect(() => {
@@ -1160,13 +1525,27 @@ useEffect(() => {
       }
     }, [player, videoSource.current]);
     
-    // Update player ref
+    // Update player ref and check initial status
     useEffect(() => {
       // Only update ref if player is valid
       if (player && typeof player.play === 'function' && typeof player.pause === 'function') {
         playerRef.current = player;
+        
+        // Check initial player status for buffering state
+        try {
+          const playerStatus = player.status;
+          if (playerStatus === 'readyToPlay') {
+            setIsBuffering(false);
+          } else if (playerStatus === 'loading' || playerStatus === 'idle') {
+            setIsBuffering(true);
+          }
+        } catch (error) {
+          // Player might not have status yet, default to buffering
+          setIsBuffering(true);
+        }
       } else {
         playerRef.current = null;
+        setIsBuffering(true);
       }
     }, [player]);
 
@@ -1292,12 +1671,19 @@ useEffect(() => {
             player.muted = false;
             player.play();
             setIsPlaying(true);
+            setIsBuffering(false);
             hasInitiatedPlayRef.current = true;
             console.log('🎥 Video playing (immediate) - URL:', videoSourceState || hlsUrl || item.videoUrl);
+            // Mark video as watched when it starts playing
+            markVideoAsWatched(item.id);
           } catch (error) {
             console.log('⚠️ Error playing video:', error);
             hasInitiatedPlayRef.current = false; // Reset so listener can try again
           }
+        } else if (playerStatus === 'loading' || playerStatus === 'idle') {
+          setIsBuffering(true);
+        } else if (playerStatus === 'readyToPlay') {
+          setIsBuffering(false);
         }
         
         // ALWAYS set up listener - this catches when player becomes ready
@@ -1315,6 +1701,14 @@ useEffect(() => {
                 return;
               }
               
+              // Track buffering state
+              const playerStatus = status.status;
+              if (playerStatus === 'readyToPlay') {
+                setIsBuffering(false);
+              } else if (playerStatus === 'loading' || playerStatus === 'idle') {
+                setIsBuffering(true);
+              }
+              
               if (status.status === 'readyToPlay' && 
                   stillActive && 
                   !isManuallyPausedRef.current && 
@@ -1323,8 +1717,11 @@ useEffect(() => {
                   currentPlayer.muted = false;
                   currentPlayer.play();
                   setIsPlaying(true);
+                  setIsBuffering(false);
                   hasInitiatedPlayRef.current = true;
                   console.log('🎥 Video playing (statusChange) - URL:', videoSourceState || hlsUrl || item.videoUrl);
+                  // Mark video as watched when it starts playing
+                  markVideoAsWatched(item.id);
                   // Remove listener after successful play to prevent accumulation
                   if (subscription) {
                     subscription.remove();
@@ -1365,6 +1762,69 @@ useEffect(() => {
         }
       }
     }, [player, index, currentVideoIndex, isFocused, videoSourceState, hlsUrl, item.videoUrl]);
+
+    // Track video completion for ads
+    const adWatchedRef = useRef(false); // Track if this ad has been marked as watched
+    const totalPlayTimeRef = useRef(0); // Track total time played (to handle looping)
+    const lastPlayTimeRef = useRef(0); // Track last play time to detect loops
+    const startTimeRef = useRef<number | null>(null); // Track when ad started playing
+    
+    useEffect(() => {
+      if (item.type === 'ad' && player && isCurrentVideo && onAdComplete && !adWatchedRef.current) {
+        // Mark start time when ad becomes active
+        if (startTimeRef.current === null) {
+          startTimeRef.current = Date.now();
+        }
+        
+        const interval = setInterval(() => {
+          try {
+            const currentPlayer = playerRef.current;
+            if (currentPlayer && currentPlayer.duration && currentPlayer.currentTime !== undefined) {
+              const currentTime = currentPlayer.currentTime;
+              const videoDuration = currentPlayer.duration;
+              
+              // Detect if video looped (currentTime went backwards significantly)
+              if (currentTime < lastPlayTimeRef.current - 1) {
+                // Video looped, add the previous duration to total
+                totalPlayTimeRef.current += lastPlayTimeRef.current;
+              }
+              lastPlayTimeRef.current = currentTime;
+              
+              // Check if we've watched the full duration
+              // Method 1: Reached end of video (if loop is disabled)
+              // Method 2: Total play time >= duration (handles looping)
+              const totalWatched = totalPlayTimeRef.current + currentTime;
+              const hasReachedEnd = currentTime >= videoDuration - 1 && videoDuration > 0;
+              const hasWatchedFullDuration = totalWatched >= videoDuration && videoDuration > 0;
+              
+              if (hasReachedEnd || hasWatchedFullDuration) {
+                if (!adWatchedRef.current) {
+                  adWatchedRef.current = true;
+                  console.log('✅ Ad completed:', item.id, 'Duration:', videoDuration, 'CurrentTime:', currentTime, 'TotalWatched:', totalWatched);
+                  onAdComplete(item.id);
+                }
+                clearInterval(interval);
+              }
+            }
+          } catch (error) {
+            // Player might be released, ignore
+            console.log('⚠️ Error checking ad completion:', error);
+          }
+        }, 200); // Check every 200ms for better reliability
+
+        return () => clearInterval(interval);
+      }
+    }, [item.type, item.id, player, isCurrentVideo, onAdComplete]);
+    
+    // Reset ad watched ref and play time when video changes
+    useEffect(() => {
+      if (lastVideoIdRef.current !== item.id) {
+        adWatchedRef.current = false;
+        totalPlayTimeRef.current = 0;
+        lastPlayTimeRef.current = 0;
+        startTimeRef.current = null;
+      }
+    }, [item.id]);
 
     const togglePlayPause = () => {
       try {
@@ -2199,10 +2659,19 @@ useEffect(() => {
           android_ripple={null}
         >
         <View style={styles.videoWrapper} pointerEvents="box-none">
+          {/* Thumbnail background when buffering */}
+          {isBuffering && item.thumbnail && (
+            <Image
+              source={{ uri: convertGsUrlToHttps(item.thumbnail) }}
+              style={[styles.video, styles.thumbnailBackground]}
+              resizeMode="cover"
+            />
+          )}
+          
           {/* Video player */}
-          {videoSource.current && player && typeof player.play === 'function' ? (
+          {(videoSourceState || hlsUrl || item.videoUrl) && player && typeof player.play === 'function' && playerSource && playerSource.trim() ? (
             <VideoView
-              key={`${item.id}-${videoSourceState ? 'cached' : 'live'}-${videoSourceState || hlsUrl || ''}`}
+              key={`${item.id}-${videoSourceState ? 'cached' : 'live'}-${videoSourceState || hlsUrl || item.videoUrl || ''}`}
               player={player}
               style={styles.video}
               contentFit="cover"
@@ -2215,81 +2684,112 @@ useEffect(() => {
             <View style={styles.video} />
           )}
 
-          {!isPlaying && (
+          {/* Buffering animation */}
+          {isBuffering && (
+            <View style={styles.bufferingOverlay} pointerEvents="none">
+              <ActivityIndicator size="large" color="#20D5EC" />
+            </View>
+          )}
+
+          {/* Play button - only show when paused (not playing) and not buffering */}
+          {!isPlaying && !isBuffering && (
             <View style={styles.playIconOverlay} pointerEvents="none">
               <Ionicons name="play" size={80} color="rgba(255,255,255,0.9)" />
             </View>
+          )}
+          
+          {/* Ad scroll indicator with bouncing effect */}
+          {item.type === 'ad' && (
+            <AdScrollIndicator isWatched={isAdWatched || false} />
           )}
         </View>
 
         <View style={styles.overlay} pointerEvents="box-none">
           {/* Right sidebar */}
-          <View style={[styles.rightSidebar, { bottom: navBarHeight }]}>
-            <View style={styles.profileContainer}>
-              <Pressable onPress={handleProfilePress}>
-                <View style={styles.profileImage}>
-                  {item.profilePicture ? (
-                    <Image 
-                      source={{ uri: item.profilePicture }} 
-                      style={{ width: 48, height: 48, borderRadius: 18 }}
-                    />
-                  ) : (
-                    <Image 
-                      source={require('../../assets/images/user.png')} 
-                      style={{ width: 48, height: 48, borderRadius: 18 }}
-                    />
-                  )}
-                </View>
-              </Pressable>
-              {/* Only show follow button if not followed and not current user's own post */}
-              {!item.followed && item.user_name && item.user_name !== currentUserUsername && (
-                <View style={styles.followButton}>
-                  <Ionicons name="add" size={16} color="#fff" />
-                </View>
-              )}
-            </View>
+          <View style={[styles.rightSidebar, { bottom: navBarHeight + 40 }]}>
+            {/* Don't show profile picture for ads */}
+            {item.type !== 'ad' && (
+              <View style={styles.profileContainer}>
+                <Pressable onPress={handleProfilePress}>
+                  <View style={styles.profileImage}>
+                    {item.profilePicture ? (
+                      <Image 
+                        source={{ uri: item.profilePicture }} 
+                        style={{ width: 48, height: 48, borderRadius: 18 }}
+                      />
+                    ) : (
+                      <Image 
+                        source={require('../../assets/images/user.png')} 
+                        style={{ width: 48, height: 48, borderRadius: 18 }}
+                      />
+                    )}
+                  </View>
+                </Pressable>
+                {/* Only show follow button if not followed and not current user's own post */}
+                {!item.followed && item.user_name && item.user_name !== currentUserUsername && (
+                  <View style={styles.followButton}>
+                    <Ionicons name="add" size={16} color="#fff" />
+                  </View>
+                )}
+              </View>
+            )}
 
-            <View style={styles.actionButtons}>
+            {/* Show action buttons for posts, link button for ads */}
+            {item.type === 'ad' ? (
               <Pressable 
-                style={styles.actionButton} 
-                onPress={handleVote}
+                style={styles.adLinkButton}
+                onPress={() => {
+                  if (item.link) {
+                    Linking.openURL(item.link).catch(err => console.error('Error opening link:', err));
+                  }
+                }}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               >
-                <Text style={[styles.voteText, isVoted && styles.voteTextActive]}>VOTE</Text>
-                <Text style={styles.actionCount}>{votesCount}</Text>
+                <Text style={styles.adLinkButtonText}>Visit Website</Text>
               </Pressable>
+            ) : (
+              <View style={styles.actionButtons}>
+                <Pressable 
+                  style={styles.actionButton} 
+                  onPress={handleVote}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                >
+                  <Text style={[styles.voteText, isVoted && styles.voteTextActive]}>VOTE</Text>
+                  <Text style={styles.actionCount}>{votesCount}</Text>
+                </Pressable>
 
-              <Pressable 
-                style={styles.actionButton} 
-                onPress={handleComment}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              >
-                <Ionicons name="chatbubble" size={Platform.OS === 'android' ? 24 : 28} color="#fff" />
-                <Text style={styles.actionCount}>{item.comments}</Text>
-              </Pressable>
+                <Pressable 
+                  style={styles.actionButton} 
+                  onPress={handleComment}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                >
+                  <Ionicons name="chatbubble" size={Platform.OS === 'android' ? 24 : 28} color="#fff" />
+                  <Text style={styles.actionCount}>{item.comments}</Text>
+                </Pressable>
 
-              <Pressable 
-                style={styles.actionButton} 
-                onPress={handleBookmark}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              >
-                <Ionicons 
-                  name="bookmark" 
-                  size={Platform.OS === 'android' ? 24 : 28} 
-                  color={isBookmarked ? "#FFD700" : "#fff"} 
-                />
-                <Text style={styles.actionCount}>{savesCount}</Text>
-              </Pressable>
+                <Pressable 
+                  style={styles.actionButton} 
+                  onPress={handleBookmark}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                >
+                  <Ionicons 
+                    name="bookmark" 
+                    size={Platform.OS === 'android' ? 24 : 28} 
+                    color={isBookmarked ? "#FFD700" : "#fff"} 
+                  />
+                  <Text style={styles.actionCount}>{savesCount}</Text>
+                </Pressable>
 
-              <Pressable 
-                style={styles.actionButton}
-                onPress={() => setShowShareModal(true)}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              >
-                <Ionicons name="share" size={Platform.OS === 'android' ? 24 : 28} color="#fff" />
-                <Text style={styles.actionCount}>Share</Text>
-              </Pressable>
-            </View>
+                <Pressable 
+                  style={styles.actionButton}
+                  onPress={() => setShowShareModal(true)}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                >
+                  <Ionicons name="share" size={Platform.OS === 'android' ? 24 : 28} color="#fff" />
+                  <Text style={styles.actionCount}>Share</Text>
+                </Pressable>
+              </View>
+            )}
           </View>
         </View>
       </Pressable>
@@ -2802,8 +3302,42 @@ useEffect(() => {
       const newIndex = viewableItems[0].index;
       setCurrentVideoIndex(newIndex);
       
+      // Preload next 2 videos to reduce loading delay when scrolling
+      setTimeout(() => {
+        if (videoDataRef.current.length > 0) {
+          // Preload next 2 videos
+          for (let i = 1; i <= 2; i++) {
+            const nextIndex = newIndex + i;
+            if (nextIndex < videoDataRef.current.length) {
+              const nextPlayer = allPlayersRef.current.get(nextIndex);
+              if (nextPlayer && typeof nextPlayer.play === 'function' && typeof nextPlayer.pause === 'function') {
+                try {
+                  // Start loading by playing muted briefly, then pausing
+                  // This triggers buffering without actually playing the video
+                  nextPlayer.muted = true;
+                  nextPlayer.play().then(() => {
+                    // Immediately pause to keep it buffering in background
+                    setTimeout(() => {
+                      try {
+                        nextPlayer.pause();
+                      } catch (error) {
+                        // Player might be released, ignore
+                      }
+                    }, 100);
+                  }).catch(() => {
+                    // Video not ready yet, will buffer when it becomes ready
+                  });
+                } catch (error) {
+                  // Player not ready, will buffer later
+                }
+              }
+            }
+          }
+        }
+      }, 300); // Delay slightly to avoid interfering with current video playback
+      
       // Update context ONLY when video index changes - use current data from videoData array
-      const currentItem = videoData[newIndex];
+      const currentItem = videoDataRef.current[newIndex];
       const now = Date.now();
       
       // Multiple guards to prevent infinite loops:
@@ -2834,6 +3368,7 @@ useEffect(() => {
             caption: currentItem.caption,
             countryFlag: currentItem.countryFlag,
             categoryName: currentItem.categoryName,
+            categoryId: currentItem.categoryId,
             userId: currentItem.userId,
             profilePicture: currentItem.profilePicture,
             followed: currentItem.followed,
@@ -2843,6 +3378,8 @@ useEffect(() => {
             comments: currentItem.comments,
             isVoted: currentItem.voted,
             isBookmarked: currentItem.saved,
+            type: currentItem.type,
+            link: currentItem.link,
           });
           
           // Reset flag after a delay to allow React to finish rendering
@@ -2882,6 +3419,7 @@ useEffect(() => {
           caption: currentItem.caption,
           countryFlag: currentItem.countryFlag,
           categoryName: currentItem.categoryName,
+          categoryId: currentItem.categoryId,
           userId: currentItem.userId,
           profilePicture: currentItem.profilePicture,
           followed: currentItem.followed,
@@ -2891,6 +3429,8 @@ useEffect(() => {
           comments: currentItem.comments,
           isVoted: currentItem.voted,
           isBookmarked: currentItem.saved,
+          type: currentItem.type,
+          link: currentItem.link,
         });
         
         // Reset flag after a delay
@@ -2900,6 +3440,20 @@ useEffect(() => {
       }
     }
   }, [videoData.length, currentVideoIndex, isFocused]);
+
+  // Compute scrollEnabled based on current video - use useMemo for immediate updates
+  const scrollEnabledValue = useMemo(() => {
+    if (videoData.length > 0 && currentVideoIndex >= 0 && currentVideoIndex < videoData.length) {
+      const currentItem = videoData[currentVideoIndex];
+      if (currentItem && currentItem.type === 'ad') {
+        // Only enable scrolling if this ad has been watched
+        const isWatched = watchedAds.has(currentItem.id);
+        console.log('🔒 Scroll check for ad:', currentItem.id, 'Watched:', isWatched, 'ScrollEnabled:', isWatched);
+        return isWatched;
+      }
+    }
+    return true;
+  }, [videoData, currentVideoIndex, watchedAds]);
 
   // Force context update when screen regains focus (e.g., navigating back from profile)
   useFocusEffect(
@@ -2927,6 +3481,7 @@ useEffect(() => {
           caption: currentItem.caption,
           countryFlag: currentItem.countryFlag,
           categoryName: currentItem.categoryName,
+          categoryId: currentItem.categoryId,
           userId: currentItem.userId,
           profilePicture: currentItem.profilePicture,
           followed: currentItem.followed,
@@ -2936,6 +3491,8 @@ useEffect(() => {
           comments: currentItem.comments,
           isVoted: currentItem.voted,
           isBookmarked: currentItem.saved,
+          type: currentItem.type,
+          link: currentItem.link,
         });
             
             // Reset flag after a delay
@@ -3037,10 +3594,21 @@ useEffect(() => {
                 index={index} 
                 navBarHeight={navBarHeight}
                 onVideoUpdate={updateVideoData}
+                onAdComplete={(adId: string) => {
+                  // Mark ad as watched to enable scrolling (don't auto-scroll)
+                  console.log('🎯 Marking ad as watched:', adId);
+                  setWatchedAds(prev => {
+                    const newSet = new Set([...prev, adId]);
+                    console.log('📋 Watched ads:', Array.from(newSet));
+                    return newSet;
+                  });
+                }}
+                isAdWatched={item.type === 'ad' ? watchedAds.has(item.id) : undefined}
               />
             )}
             keyExtractor={(item, index) => `${item.id}-${index}`}
             pagingEnabled
+            scrollEnabled={scrollEnabledValue}
             showsVerticalScrollIndicator={false}
             onViewableItemsChanged={onViewableItemsChanged}
             viewabilityConfig={viewabilityConfig}
@@ -3049,8 +3617,12 @@ useEffect(() => {
             decelerationRate="fast"
             onEndReached={() => {
               // Load more posts when user scrolls to the end
+              // Use ref to get the latest offset value to avoid stale closures
+              const currentOffset = postsOffsetRef.current;
+              console.log('📜 onEndReached triggered. Current offset:', currentOffset, 'Has more:', hasMorePosts, 'Loading:', isLoadingMore || isLoadingVideos);
               if (hasMorePosts && !isLoadingMore && !isLoadingVideos) {
-                fetchPosts(postsOffset, true);
+                console.log('🔄 Fetching more posts with offset:', currentOffset);
+                fetchPosts(currentOffset, true);
               }
             }}
             onEndReachedThreshold={0.5}
@@ -3167,6 +3739,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     zIndex: 10,
+    pointerEvents: 'none',
+  },
+  thumbnailBackground: {
+    position: 'absolute',
+    zIndex: 1,
+  },
+  bufferingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.3)',
+    zIndex: 5,
     pointerEvents: 'none',
   },
   seekButton: {
@@ -3362,6 +3946,40 @@ const styles = StyleSheet.create({
   },
   voteTextActive: {
     color: '#20D5EC',
+  },
+  adLinkButton: {
+    backgroundColor: '#20D5EC',
+    paddingVertical: 12,
+    paddingHorizontal: 24,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: 120,
+    marginTop: 8,
+  },
+  adLinkButtonText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  adScrollIndicator: {
+    position: 'absolute',
+    top: Platform.OS === 'ios' ? 50 : 30,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    zIndex: 100,
+    pointerEvents: 'none',
+  },
+  adScrollIndicatorText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '500',
+    textAlign: 'center',
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 12,
   }, 
   bottomContent: {
     position: 'absolute',

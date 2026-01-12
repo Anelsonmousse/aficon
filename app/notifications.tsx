@@ -1,9 +1,10 @@
-import { useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
-import { StyleSheet, Text, View, Pressable, SafeAreaView, Platform, FlatList, Image, ActivityIndicator } from 'react-native';
-import { useState, useEffect } from 'react';
 import { buildApiUrl, buildStorageUrl, convertGsUrlToHttps, fetchWithAuth } from '@/constants/api';
+import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useRouter } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, FlatList, Image, Modal, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 interface Notification {
   id: number;
@@ -24,11 +25,14 @@ interface NotificationsResponse {
 
 export default function NotificationsScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [offset, setOffset] = useState(0);
   const [hasMore, setHasMore] = useState(true);
+  const [showAnnouncementModal, setShowAnnouncementModal] = useState(false);
+  const [selectedAnnouncement, setSelectedAnnouncement] = useState<Notification | null>(null);
   const limit = 20;
 
   const fetchNotifications = async (currentOffset: number = 0, append: boolean = false) => {
@@ -57,14 +61,17 @@ export default function NotificationsScreen() {
       if (response.ok) {
         const data: NotificationsResponse = await response.json();
         
+        // Ensure data.data exists and is an array
+        const notificationsData = data?.data || [];
+        
         if (append) {
-          setNotifications(prev => [...prev, ...data.data]);
+          setNotifications(prev => [...prev, ...notificationsData]);
         } else {
-          setNotifications(data.data);
+          setNotifications(notificationsData);
         }
 
-        setOffset(currentOffset + data.data.length);
-        setHasMore(data.data.length === limit);
+        setOffset(currentOffset + notificationsData.length);
+        setHasMore(notificationsData.length === limit);
       }
     } catch (error) {
       console.error('Error fetching notifications:', error);
@@ -103,6 +110,63 @@ export default function NotificationsScreen() {
     }
   };
 
+  const markAsRead = async (notificationId: number) => {
+    try {
+      const response = await fetchWithAuth(
+        buildApiUrl(`api/notifications/${notificationId}/read`),
+        {
+          method: 'PUT',
+          headers: {
+            'accept': 'application/json',
+          },
+        }
+      );
+
+      if (response.ok) {
+        // Update the notification in the list to mark it as read
+        setNotifications(prev =>
+          prev.map(notif =>
+            notif.id === notificationId ? { ...notif, read: true } : notif
+          )
+        );
+      }
+    } catch (error) {
+      console.error('Error marking notification as read:', error);
+    }
+  };
+
+  const handleNotificationPress = (item: Notification) => {
+    // Mark as read when clicked
+    if (!item.read) {
+      markAsRead(item.id);
+    }
+
+    // Handle announcement type - show modal
+    if (item.type === 'announcement') {
+      setSelectedAnnouncement(item);
+      setShowAnnouncementModal(true);
+      return;
+    }
+
+    // Navigate to post if type is 'post' or 'comments' and type_id exists
+    if ((item.type === 'post' || item.type === 'comments') && item.type_id) {
+      router.push({
+        pathname: '/post',
+        params: { id: item.type_id.toString() }
+      });
+    } else if (item.type === 'user' && item.type_id) {
+      router.push({
+        pathname: '/user-profile',
+        params: { userId: item.type_id.toString() }
+      });
+    } else if (item.type === 'feedback' && item.type_id) {
+      router.push({
+        pathname: '/feedback',
+        params: { feedbackId: item.type_id.toString() }
+      });
+    }
+  };
+
   const renderNotification = ({ item }: { item: Notification }) => {
     const thumbnailUrl = item.media 
       ? convertGsUrlToHttps(buildStorageUrl(item.media))
@@ -111,13 +175,7 @@ export default function NotificationsScreen() {
     return (
       <Pressable 
         style={[styles.notificationItem, !item.read && styles.unreadNotification]}
-        onPress={() => {
-          // Navigate to post if type is 'post' and type_id exists
-          if (item.type === 'post' && item.type_id) {
-            // You can navigate to the post detail page here
-            // router.push(`/post/${item.type_id}`);
-          }
-        }}
+        onPress={() => handleNotificationPress(item)}
       >
         <View style={styles.notificationContent}>
           <View style={styles.notificationTextContainer}>
@@ -177,6 +235,55 @@ export default function NotificationsScreen() {
           }}
         />
       )}
+
+      {/* Announcement Modal */}
+      <Modal
+        visible={showAnnouncementModal}
+        animationType="slide"
+        transparent={true}
+        onRequestClose={() => {
+          setShowAnnouncementModal(false);
+          setSelectedAnnouncement(null);
+        }}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { paddingTop: insets.top + 20, paddingBottom: insets.bottom + 20 }]}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Announcement</Text>
+              <Pressable
+                onPress={() => {
+                  setShowAnnouncementModal(false);
+                  setSelectedAnnouncement(null);
+                }}
+                style={styles.modalCloseButton}
+              >
+                <Ionicons name="close" size={24} color="#fff" />
+              </Pressable>
+            </View>
+            
+            {selectedAnnouncement ? (
+              <ScrollView 
+                style={styles.modalBody} 
+                contentContainerStyle={styles.modalBodyContent}
+                showsVerticalScrollIndicator={false}
+              >
+                <Text style={styles.modalText}>{selectedAnnouncement.content || 'No content'}</Text>
+                {selectedAnnouncement.media ? (
+                  <Image
+                    source={{ uri: convertGsUrlToHttps(buildStorageUrl(selectedAnnouncement.media)) }}
+                    style={styles.modalImage}
+                    resizeMode="contain"
+                    onError={(error) => {
+                      console.error('Image load error:', error);
+                    }}
+                  />
+                ) : null}
+                <Text style={styles.modalTime}>{formatTimeAgo(selectedAnnouncement.created_at)}</Text>
+              </ScrollView>
+            ) : null}
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -262,5 +369,62 @@ const styles = StyleSheet.create({
   footerLoading: {
     paddingVertical: 20,
     alignItems: 'center',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.8)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalContent: {
+    backgroundColor: '#1a1a1a',
+    borderRadius: 20,
+    width: '90%',
+    maxWidth: 500,
+    maxHeight: '85%',
+    padding: 20,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 20,
+    paddingBottom: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  modalTitle: {
+    color: '#fff',
+    fontSize: 20,
+    fontWeight: 'bold',
+  },
+  modalCloseButton: {
+    padding: 4,
+  },
+  modalBody: {
+    maxHeight: 500,
+  },
+  modalBodyContent: {
+    paddingVertical: 8,
+  },
+  modalText: {
+    color: '#fff',
+    fontSize: 16,
+    lineHeight: 24,
+    marginBottom: 16,
+  },
+  modalImage: {
+    width: '100%',
+    minHeight: 200,
+    maxHeight: 400,
+    borderRadius: 12,
+    marginBottom: 16,
+    marginTop: 8,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  modalTime: {
+    color: '#999',
+    fontSize: 12,
+    marginTop: 8,
   },
 });

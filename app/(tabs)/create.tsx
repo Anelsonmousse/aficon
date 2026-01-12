@@ -1,3 +1,4 @@
+
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Slider from '@react-native-community/slider';
@@ -8,12 +9,11 @@ import * as ImagePicker from 'expo-image-picker';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Dimensions, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Dimensions, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const { width, height } = Dimensions.get('window');
 
-// Helper function for formatting time
 const formatTime = (seconds: number) => {
   const mins = Math.floor(seconds / 60);
   const secs = Math.floor(seconds % 60);
@@ -40,18 +40,15 @@ const DraggableText = ({
 }) => {
   const { PanResponder } = require('react-native');
   const [isDragging, setIsDragging] = useState(false);
-  const startPos = useRef({ x: 0, y: 0 });
 
   const panResponder = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: (_evt: any, gestureState: any) => {
-        // Only start dragging if there's significant movement
         return Math.abs(gestureState.dx) > 5 || Math.abs(gestureState.dy) > 5;
       },
-      onPanResponderGrant: (e: any) => {
+      onPanResponderGrant: () => {
         setIsDragging(false);
-        startPos.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY };
       },
       onPanResponderMove: (e: any, gestureState: any) => {
         if (Math.abs(gestureState.dx) > 10 || Math.abs(gestureState.dy) > 10) {
@@ -64,7 +61,6 @@ const DraggableText = ({
         }
       },
       onPanResponderRelease: () => {
-        // If it wasn't a drag, treat it as a tap
         if (!isDragging) {
           onTextTap();
         }
@@ -169,8 +165,7 @@ const VideoEditor = ({
         if (status.status === 'readyToPlay') {
           updateDuration();
         }
-        const isCurrentlyPlaying = player.playing;
-        setIsPlaying(isCurrentlyPlaying);
+        setIsPlaying(player.playing);
       });
 
       const timeInterval = setInterval(updateTime, 100);
@@ -203,7 +198,6 @@ const VideoEditor = ({
   }, []);
 
   const handleTextTap = () => {
-    // Switch to text tab and focus the input
     setActiveTab('text');
     setTimeout(() => {
       textInputRef.current?.focus();
@@ -216,7 +210,6 @@ const VideoEditor = ({
 
   const handlePlayPause = () => {
     if (player) {
-      // Check player state directly instead of relying on isPlaying state
       if (player.playing) {
         player.pause();
         setIsPlaying(false);
@@ -252,7 +245,6 @@ const VideoEditor = ({
 
   return (
     <View style={styles.videoEditorContainer}>
-      {/* Header */}
       <View style={[styles.videoEditorHeader, { paddingTop: insets.top + 10 }]}>
         <Pressable onPress={onRetake} style={styles.editorCloseButton}>
           <Ionicons name="close" size={28} color="#fff" />
@@ -263,7 +255,6 @@ const VideoEditor = ({
         </Pressable>
       </View>
 
-      {/* Video Player */}
       <View style={styles.videoPlayerContainer}>
         <View style={styles.videoPlayerWrapper}>
           <VideoView
@@ -286,14 +277,9 @@ const VideoEditor = ({
         )}
       </View>
 
-      {/* Playback Controls */}
       <View style={styles.playbackControls}>
         <Pressable onPress={handlePlayPause} style={styles.playButton}>
-          <Ionicons
-            name={isPlaying ? 'pause' : 'play'}
-            size={24}
-            color="#fff"
-          />
+          <Ionicons name={isPlaying ? 'pause' : 'play'} size={24} color="#fff" />
         </Pressable>
         <View style={styles.timeContainer}>
           <Text style={styles.timeText}>{formatTime(currentTime)}</Text>
@@ -301,23 +287,13 @@ const VideoEditor = ({
         </View>
       </View>
 
-      {/* Tabs */}
       <View style={styles.editorTabs}>
         <Pressable
           style={[styles.editorTab, activeTab === 'trim' && styles.editorTabActive]}
           onPress={() => setActiveTab('trim')}
         >
-          <Ionicons
-            name="cut"
-            size={20}
-            color={activeTab === 'trim' ? '#20D5EC' : '#999'}
-          />
-          <Text
-            style={[
-              styles.editorTabText,
-              activeTab === 'trim' && styles.editorTabTextActive,
-            ]}
-          >
+          <Ionicons name="cut" size={20} color={activeTab === 'trim' ? '#20D5EC' : '#999'} />
+          <Text style={[styles.editorTabText, activeTab === 'trim' && styles.editorTabTextActive]}>
             Trim
           </Text>
         </Pressable>
@@ -325,23 +301,13 @@ const VideoEditor = ({
           style={[styles.editorTab, activeTab === 'text' && styles.editorTabActive]}
           onPress={() => setActiveTab('text')}
         >
-          <Ionicons
-            name="text"
-            size={20}
-            color={activeTab === 'text' ? '#20D5EC' : '#999'}
-          />
-          <Text
-            style={[
-              styles.editorTabText,
-              activeTab === 'text' && styles.editorTabTextActive,
-            ]}
-          >
+          <Ionicons name="text" size={20} color={activeTab === 'text' ? '#20D5EC' : '#999'} />
+          <Text style={[styles.editorTabText, activeTab === 'text' && styles.editorTabTextActive]}>
             Text
           </Text>
         </Pressable>
       </View>
 
-      {/* Tab Content */}
       <View style={styles.editorContent}>
         <KeyboardAvoidingView
           style={{ flex: 1 }}
@@ -354,104 +320,97 @@ const VideoEditor = ({
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-        {activeTab === 'trim' && (
-          <View style={styles.trimContainer}>
-            <Text style={styles.sectionTitle}>Trim Video</Text>
-            <View style={styles.trimInfo}>
-              <Text style={styles.trimInfoText}>
-                Start: {formatTime(trimStart)}
-              </Text>
-              <Text style={styles.trimInfoText}>
-                End: {formatTime(trimEnd)}
-              </Text>
-              <Text style={styles.trimInfoText}>
-                Duration: {formatTime(trimEnd - trimStart)}
-              </Text>
-            </View>
-            <View style={styles.sliderContainer}>
-              <Text style={styles.sliderLabel}>Start Time</Text>
-              <Slider
-                style={styles.slider}
-                minimumValue={0}
-                maximumValue={videoDuration || 100}
-                value={trimStart}
-                onValueChange={handleTrimStartChange}
-                minimumTrackTintColor="#20D5EC"
-                maximumTrackTintColor="#333"
-                thumbTintColor="#20D5EC"
-              />
-              <Text style={styles.sliderValue}>{formatTime(trimStart)}</Text>
-            </View>
-            <View style={styles.sliderContainer}>
-              <Text style={styles.sliderLabel}>End Time</Text>
-              <Slider
-                style={styles.slider}
-                minimumValue={0}
-                maximumValue={videoDuration || 100}
-                value={trimEnd}
-                onValueChange={handleTrimEndChange}
-                minimumTrackTintColor="#20D5EC"
-                maximumTrackTintColor="#333"
-                thumbTintColor="#20D5EC"
-              />
-              <Text style={styles.sliderValue}>{formatTime(trimEnd)}</Text>
-            </View>
-            <View style={styles.sliderContainer}>
-              <Text style={styles.sliderLabel}>Seek</Text>
-              <Slider
-                style={styles.slider}
-                minimumValue={trimStart}
-                maximumValue={trimEnd}
-                value={currentTime}
-                onValueChange={handleSeek}
-                minimumTrackTintColor="#fff"
-                maximumTrackTintColor="#333"
-                thumbTintColor="#fff"
-              />
-              <Text style={styles.sliderValue}>{formatTime(currentTime)}</Text>
-            </View>
-          </View>
-        )}
-
-        {activeTab === 'text' && (
-          <View style={styles.textContainer}>
-            <Text style={styles.sectionTitle}>Add Text</Text>
-            <TextInput
-              ref={textInputRef}
-              style={styles.textInput}
-              placeholder="Enter text to overlay on video"
-              placeholderTextColor="#999"
-              value={videoText}
-              onChangeText={setVideoText}
-              multiline
-              returnKeyType="done"
-              blurOnSubmit={false}
-            />
-            <Text style={styles.textHint}>
-              Drag the text on the video to reposition it
-            </Text>
-            {videoText && (
-              <View style={styles.textPreview}>
-                <Text style={styles.textPreviewLabel}>Preview:</Text>
-                <View
-                  style={[
-                    styles.textPreviewBox,
-                    {
-                      left: textPosition.x - 50,
-                      top: textPosition.y - 15,
-                    },
-                  ]}
-                >
-                  <Text style={styles.textPreviewText}>{videoText}</Text>
+            {activeTab === 'trim' && (
+              <View style={styles.trimContainer}>
+                <Text style={styles.sectionTitle}>Trim Video</Text>
+                <View style={styles.trimInfo}>
+                  <Text style={styles.trimInfoText}>Start: {formatTime(trimStart)}</Text>
+                  <Text style={styles.trimInfoText}>End: {formatTime(trimEnd)}</Text>
+                  <Text style={styles.trimInfoText}>Duration: {formatTime(trimEnd - trimStart)}</Text>
+                </View>
+                <View style={styles.sliderContainer}>
+                  <Text style={styles.sliderLabel}>Start Time</Text>
+                  <Slider
+                    style={styles.slider}
+                    minimumValue={0}
+                    maximumValue={videoDuration || 100}
+                    value={trimStart}
+                    onValueChange={handleTrimStartChange}
+                    minimumTrackTintColor="#20D5EC"
+                    maximumTrackTintColor="#333"
+                    thumbTintColor="#20D5EC"
+                  />
+                  <Text style={styles.sliderValue}>{formatTime(trimStart)}</Text>
+                </View>
+                <View style={styles.sliderContainer}>
+                  <Text style={styles.sliderLabel}>End Time</Text>
+                  <Slider
+                    style={styles.slider}
+                    minimumValue={0}
+                    maximumValue={videoDuration || 100}
+                    value={trimEnd}
+                    onValueChange={handleTrimEndChange}
+                    minimumTrackTintColor="#20D5EC"
+                    maximumTrackTintColor="#333"
+                    thumbTintColor="#20D5EC"
+                  />
+                  <Text style={styles.sliderValue}>{formatTime(trimEnd)}</Text>
+                </View>
+                <View style={styles.sliderContainer}>
+                  <Text style={styles.sliderLabel}>Seek</Text>
+                  <Slider
+                    style={styles.slider}
+                    minimumValue={trimStart}
+                    maximumValue={trimEnd}
+                    value={currentTime}
+                    onValueChange={handleSeek}
+                    minimumTrackTintColor="#fff"
+                    maximumTrackTintColor="#333"
+                    thumbTintColor="#fff"
+                  />
+                  <Text style={styles.sliderValue}>{formatTime(currentTime)}</Text>
                 </View>
               </View>
             )}
-          </View>
-        )}
+
+            {activeTab === 'text' && (
+              <View style={styles.textContainer}>
+                <Text style={styles.sectionTitle}>Add Text</Text>
+                <TextInput
+                  ref={textInputRef}
+                  style={styles.textInput}
+                  placeholder="Enter text to overlay on video"
+                  placeholderTextColor="#999"
+                  value={videoText}
+                  onChangeText={setVideoText}
+                  multiline
+                  returnKeyType="done"
+                  blurOnSubmit={false}
+                />
+                <Text style={styles.textHint}>
+                  Drag the text on the video to reposition it
+                </Text>
+                {videoText && (
+                  <View style={styles.textPreview}>
+                    <Text style={styles.textPreviewLabel}>Preview:</Text>
+                    <View
+                      style={[
+                        styles.textPreviewBox,
+                        {
+                          left: textPosition.x - 50,
+                          top: textPosition.y - 15,
+                        },
+                      ]}
+                    >
+                      <Text style={styles.textPreviewText}>{videoText}</Text>
+                    </View>
+                  </View>
+                )}
+              </View>
+            )}
           </ScrollView>
         </KeyboardAvoidingView>
-        
-        {/* Dismiss Keyboard Button - positioned above keyboard */}
+
         {activeTab === 'text' && isKeyboardVisible && (
           <Pressable
             style={[
@@ -478,6 +437,7 @@ export default function CreateScreen() {
   const [recordingDuration, setRecordingDuration] = useState(0);
   const [showFileSizeError, setShowFileSizeError] = useState(false);
   const [isDownloadingVideo, setIsDownloadingVideo] = useState(false);
+  
   // Video editing states
   const [videoDuration, setVideoDuration] = useState(0);
   const [trimStart, setTrimStart] = useState(0);
@@ -487,53 +447,23 @@ export default function CreateScreen() {
   const [activeTab, setActiveTab] = useState<'trim' | 'text'>('trim');
   const [videoText, setVideoText] = useState('');
   const [textPosition, setTextPosition] = useState({ x: width / 2, y: height / 2 });
+  const [isTrimming, setIsTrimming] = useState(false);
+  const [cameraKey, setCameraKey] = useState(0);
+  
   const videoPlayerRef = useRef<any>(null);
   const [permission, requestPermission] = useCameraPermissions();
   const [hasMicrophonePermission, setHasMicrophonePermssion] = useState(false);
   const [audioPermission, requestAudioPermission] = Audio.usePermissions();
   const cameraRef = useRef<CameraView>(null);
-  const recordingPromiseRef = useRef<Promise<any> | null>(null);
   const recordingStartTimeRef = useRef<number>(0);
   const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const cameraReadyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const isRecordingStartedRef = useRef<boolean>(false);
+  const recordingInProgressRef = useRef<boolean>(false);
   const insets = useSafeAreaInsets();
 
   const MINIMUM_RECORDING_DURATION = 1000;
-  const MAX_RECORDING_DURATION = 240; // 4 minutes in seconds
+  const MAX_RECORDING_DURATION = 240;
   const MAX_FILE_SIZE_MB = 100;
 
-  // Check for access token on mount - navigate to login if missing
-  useEffect(() => {
-    const checkAccessToken = async () => {
-      try {
-        const accessToken = await AsyncStorage.getItem('accessToken');
-        if (!accessToken) {
-          // No access token - navigate to login with a small delay to avoid navigation conflicts
-          setTimeout(() => {
-            try {
-              router.replace('/auth/sign_in');
-            } catch (navError) {
-              console.error('[CREATE] Navigation error:', navError);
-              // Fallback: try push instead
-              try {
-                router.push('/auth/sign_in');
-              } catch (pushError) {
-                console.error('[CREATE] Push navigation also failed:', pushError);
-              }
-            }
-          }, 100);
-          return;
-        }
-      } catch (error) {
-        console.error('[CREATE] Error checking access token:', error);
-      }
-    };
-    
-    checkAccessToken();
-  }, [router]);
-
-  // Reset all video editing states
   const resetVideoEditingState = useCallback(() => {
     setVideoDuration(0);
     setTrimStart(0);
@@ -548,158 +478,64 @@ export default function CreateScreen() {
     }
   }, []);
 
-  // Reset state when screen comes into focus
   useFocusEffect(
     useCallback(() => {
-      const checkAndReset = async () => {
-        try {
-          // Check for access token first
-          const accessToken = await AsyncStorage.getItem('accessToken');
-          if (!accessToken) {
-            // No access token - navigate to login with a small delay to avoid navigation conflicts
-            setTimeout(() => {
-              try {
-                router.replace('/auth/sign_in');
-              } catch (navError) {
-                console.error('[CREATE] Navigation error:', navError);
-                // Fallback: try push instead
-                try {
-                  router.push('/auth/sign_in');
-                } catch (pushError) {
-                  console.error('[CREATE] Push navigation also failed:', pushError);
-                }
-              }
-            }, 100);
-            return;
-          }
-        } catch (error) {
-          console.error('[CREATE] Error checking access token:', error);
-          return;
-        }
+      // Force camera remount by updating key
+      setCameraKey(prev => prev + 1);
+      setShowCamera(true);
+      setIsRecording(false);
+      setIsCameraReady(false);
+      setCapturedVideo(null);
+      setRecordingDuration(0);
+      setShowFileSizeError(false);
+      recordingInProgressRef.current = false;
+      resetVideoEditingState();
+      
+      if (recordingTimerRef.current) {
+        clearInterval(recordingTimerRef.current);
+        recordingTimerRef.current = null;
+      }
 
-        // Reset all states when screen is focused
-        setShowCamera(true);
-        setIsRecording(false);
-        setIsCameraReady(false);
-        setCapturedVideo(null);
-        setRecordingDuration(0);
-        setShowFileSizeError(false);
-        recordingPromiseRef.current = null;
-        recordingStartTimeRef.current = 0;
-        isRecordingStartedRef.current = false;
-        
-        // Reset video editing state
-        resetVideoEditingState();
-        
-        if (recordingTimerRef.current) {
-          clearInterval(recordingTimerRef.current);
-          recordingTimerRef.current = null;
-        }
-      };
-
-      checkAndReset();
-
-      // Cleanup when screen loses focus
       return () => {
-        // Reset video editing state when leaving the screen
         resetVideoEditingState();
-        
-        // Stop any ongoing recording
-        if (isRecording && cameraRef.current) {
-          try {
-            cameraRef.current.stopRecording();
-          } catch (error) {
-            console.log('Error stopping recording on unmount:', error);
-          }
-        }
-        
         if (recordingTimerRef.current) {
           clearInterval(recordingTimerRef.current);
           recordingTimerRef.current = null;
         }
-        
-        if (cameraReadyTimeoutRef.current) {
-          clearTimeout(cameraReadyTimeoutRef.current);
-          cameraReadyTimeoutRef.current = null;
-        }
       };
-    }, [router, resetVideoEditingState, isRecording])
+    }, [resetVideoEditingState])
   );
 
-  const handleClose = () => {
-    router.push('/(tabs)');
-  };
-
   const handleCameraReady = () => {
-    console.log('Camera is ready');
-    // Clear any pending timeout
-    if (cameraReadyTimeoutRef.current) {
-      clearTimeout(cameraReadyTimeoutRef.current);
-      cameraReadyTimeoutRef.current = null;
-    }
     setIsCameraReady(true);
   };
 
   useEffect(() => {
     (async () => {
-      if (!permission?.granted) {
-        await requestPermission();
-      }
-      if (!audioPermission?.granted) {
-        await requestAudioPermission();
-      }
-      const microphonePermission = await Camera.requestMicrophonePermissionsAsync();
-      setHasMicrophonePermssion(microphonePermission.status === "granted");
+      if (!permission?.granted) await requestPermission();
+      if (!audioPermission?.granted) await requestAudioPermission();
+      const micPermission = await Camera.requestMicrophonePermissionsAsync();
+      setHasMicrophonePermssion(micPermission.status === "granted");
     })();
   }, [permission, audioPermission]);
 
   useEffect(() => {
     setIsCameraReady(false);
-    
-    // Set a timeout fallback in case onCameraReady doesn't fire
-    if (cameraReadyTimeoutRef.current) {
-      clearTimeout(cameraReadyTimeoutRef.current);
-    }
-    
-    cameraReadyTimeoutRef.current = setTimeout(() => {
-      console.log('Camera ready timeout - forcing ready state');
-      setIsCameraReady(true);
-      cameraReadyTimeoutRef.current = null;
-    }, 2000); // 2 second fallback
-    
-    // Cleanup timeout on unmount
-    return () => {
-      if (cameraReadyTimeoutRef.current) {
-        clearTimeout(cameraReadyTimeoutRef.current);
-        cameraReadyTimeoutRef.current = null;
-      }
-    };
   }, [facing]);
 
   const handleUploadChoice = async () => {
     try {
       const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (status !== 'granted') {
-        Alert.alert(
-          'Permission Required',
-          'Please grant permission to access your photo library.',
-          [{ text: 'OK' }]
-        );
+        Alert.alert('Permission Required', 'Please grant permission to access your photo library.', [{ text: 'OK' }]);
         return;
       }
-
-      // Open video picker directly
       handleVideoSelection();
     } catch (error: any) {
       console.error('Error in handleUploadChoice:', error);
-      Alert.alert(
-        'Error',
-        'An error occurred while selecting the video. Please try again.',
-        [{ text: 'OK' }]
-      );
+      Alert.alert('Error', 'An error occurred while selecting the video. Please try again.', [{ text: 'OK' }]);
     }
   };
-
 
   const handleVideoSelection = async () => {
     try {
@@ -713,52 +549,33 @@ export default function CreateScreen() {
 
       if (!result.canceled && result.assets[0]) {
         const asset = result.assets[0];
-        console.log('Selected video:', asset);
         
-        // Check file size if it's a video
         if (asset.type === 'video' && asset.fileSize) {
           const fileSizeMB = asset.fileSize / (1024 * 1024);
           if (fileSizeMB > MAX_FILE_SIZE_MB) {
             setShowFileSizeError(true);
-            setTimeout(() => {
-              setShowFileSizeError(false);
-            }, 3000);
+            setTimeout(() => setShowFileSizeError(false), 3000);
             return;
           }
         }
         
-        // Reset editing state before setting new video
         resetVideoEditingState();
-        
         setIsDownloadingVideo(true);
         
         try {
-          // On iOS, verify the video file is accessible
-          // If it's from iCloud, ImagePicker should have downloaded it during selection
           if (Platform.OS === 'ios') {
-            // Check if the file exists and is accessible
             const fileInfo = await FileSystem.getInfoAsync(asset.uri);
-            
             if (!fileInfo.exists && asset.uri.startsWith('ph://')) {
-              // If it's still a Photos library URI, try to get the file URI
-              // This might happen if the video wasn't fully downloaded
               throw new Error('Video is still in iCloud and not fully downloaded');
             }
           }
-          
-          // Verify the URI is accessible by checking if it's a file:// URI
-          if (asset.uri.startsWith('file://') || asset.uri.startsWith('ph://')) {
-            setCapturedVideo(asset.uri);
-          } else {
-            // If we have a different URI format, use it directly
-            setCapturedVideo(asset.uri);
-          }
+          setCapturedVideo(asset.uri);
         } catch (videoError: any) {
           console.error('Error accessing video:', videoError);
-          if (videoError?.message?.includes('iCloud') || videoError?.message?.includes('not fully downloaded')) {
+          if (videoError?.message?.includes('iCloud')) {
             Alert.alert(
               'Video Download Required',
-              'This video is stored in iCloud and needs to be downloaded to your device first.\n\nPlease:\n• Wait for the video to finish downloading in Photos\n• Or select a video that\'s already downloaded to your device',
+              'This video is stored in iCloud and needs to be downloaded to your device first.',
               [{ text: 'OK' }]
             );
           } else {
@@ -770,388 +587,133 @@ export default function CreateScreen() {
       }
     } catch (error: any) {
       console.error('Error in handleVideoSelection:', error);
-      // Handle Photos library errors gracefully
-      if (error?.message?.includes('PHPhotosErrorDomain') || error?.code === 3164 || error?.message?.includes('3164')) {
-        console.log('Photos library access error - this may be a temporary issue');
-        // Show user-friendly error message
-        Alert.alert(
-          'Video Selection Error',
-          'Unable to access the selected video. This may happen if:\n\n• The video is stored in iCloud and not fully downloaded\n• The video is locked or in use by another app\n• There\'s a temporary permission issue\n\nPlease try:\n• Selecting a video that\'s fully downloaded to your device\n• Closing other apps that might be using the video\n• Trying again in a moment',
-          [{ text: 'OK' }]
-        );
-      } else {
-        // Show generic error for other issues
-        Alert.alert(
-          'Error',
-          'An error occurred while selecting the video. Please try again.',
-          [{ text: 'OK' }]
-        );
-      }
+      Alert.alert('Error', 'An error occurred while selecting the video. Please try again.', [{ text: 'OK' }]);
     }
   };
 
   const toggleCameraFacing = () => {
-    // Clear any existing timeout
-    if (cameraReadyTimeoutRef.current) {
-      clearTimeout(cameraReadyTimeoutRef.current);
-      cameraReadyTimeoutRef.current = null;
-    }
-    
     setIsCameraReady(false);
     setFacing(current => (current === 'back' ? 'front' : 'back'));
   };
 
   const startRecording = async () => {
-    if (!cameraRef.current) {
-      console.log('Camera ref not available');
+    if (recordingInProgressRef.current || isRecording) {
+      console.log('Recording already in progress');
       return;
     }
 
-    if (!isCameraReady) {
-      console.log('Camera not ready yet, please wait...');
+    if (!cameraRef.current || !isCameraReady) {
+      console.log('Camera not ready');
       return;
     }
 
     if (!audioPermission?.granted || !hasMicrophonePermission) {
-      console.log('Audio/Microphone permission not granted');
+      Alert.alert('Permission Required', 'Microphone permission is needed to record video.');
       return;
     }
-    
+
     try {
-      setIsRecording(true);
-      setRecordingDuration(0);
-      isRecordingStartedRef.current = false;
-      
-      // Wait a bit to ensure camera is ready for video recording
-      await new Promise(resolve => setTimeout(resolve, 500));
-      
-      recordingStartTimeRef.current = Date.now();
       console.log('Starting recording...');
-      
-      // Start duration timer
+      recordingInProgressRef.current = true;
+      setIsRecording(true);
+      recordingStartTimeRef.current = Date.now();
+
       recordingTimerRef.current = setInterval(() => {
         const elapsed = Math.floor((Date.now() - recordingStartTimeRef.current) / 1000);
         setRecordingDuration(elapsed);
-        
-        // Auto-stop at max duration
+
         if (elapsed >= MAX_RECORDING_DURATION) {
           stopRecording();
         }
       }, 1000);
-      
-      recordingPromiseRef.current = cameraRef.current.recordAsync({
+
+      const video = await cameraRef.current.recordAsync({
         maxDuration: MAX_RECORDING_DURATION,
       });
-      
-      // Mark that recording has started after a short delay
-      // This ensures the recording actually begins before we allow stopping
-      setTimeout(() => {
-        isRecordingStartedRef.current = true;
-      }, 500);
-      
-    } catch (error: any) {
+
+      console.log('Video recorded:', video);
+
       if (recordingTimerRef.current) {
         clearInterval(recordingTimerRef.current);
         recordingTimerRef.current = null;
       }
-      
-      console.error('Error starting recording:', error);
+
+      const duration = Date.now() - recordingStartTimeRef.current;
+      if (duration < MINIMUM_RECORDING_DURATION) {
+        console.log('Recording was too short:', duration, 'ms');
+        Alert.alert('Recording Too Short', 'Please record for at least 1 second.');
+      } else if (video?.uri) {
+        setCapturedVideo(video.uri);
+      }
+
       setIsRecording(false);
-      recordingPromiseRef.current = null;
-      recordingStartTimeRef.current = 0;
       setRecordingDuration(0);
-      isRecordingStartedRef.current = false;
+      recordingInProgressRef.current = false;
+
+    } catch (error: any) {
+      console.error('Recording error:', error);
+
+      if (recordingTimerRef.current) {
+        clearInterval(recordingTimerRef.current);
+        recordingTimerRef.current = null;
+      }
+
+      setIsRecording(false);
+      setRecordingDuration(0);
+      recordingInProgressRef.current = false;
+
+      const errorMsg = error?.message || '';
+      if (errorMsg.includes('no data') || errorMsg.includes('too short')) {
+        Alert.alert('Recording Too Short', 'Please record for at least 1 second.');
+      } else if (!errorMsg.includes('already in progress')) {
+        Alert.alert('Recording Failed', 'Unable to record video. Please try again.');
+      }
     }
   };
 
-  const stopRecording = async () => {
-    if (!cameraRef.current || !isRecording) return;
-    
-    // Don't allow stopping if recording hasn't actually started yet
-      if (!isRecordingStartedRef.current || !recordingPromiseRef.current) {
-        console.log('Recording not started yet, waiting...');
-        // Wait a bit and try again
-        await new Promise(resolve => setTimeout(resolve, 500));
-        if (!isRecordingStartedRef.current || !recordingPromiseRef.current) {
-          console.log('Recording still not started, canceling stop');
-          setIsRecording(false);
-          return;
-        }
-      }
-    
-    const recordingDuration = Date.now() - recordingStartTimeRef.current;
-    
-    if (recordingDuration < MINIMUM_RECORDING_DURATION) {
-      const remainingTime = MINIMUM_RECORDING_DURATION - recordingDuration;
-      console.log(`Waiting ${remainingTime}ms to meet minimum recording duration...`);
-      
-      await new Promise(resolve => setTimeout(resolve, remainingTime));
+  const stopRecording = () => {
+    if (!cameraRef.current || !recordingInProgressRef.current) {
+      console.log('Cannot stop - not recording');
+      return;
     }
-    
+
+    const duration = Date.now() - recordingStartTimeRef.current;
+    console.log('Stopping recording after', duration, 'ms');
+
     try {
-      const finalDuration = Date.now() - recordingStartTimeRef.current;
-      console.log(`Stopping recording (duration: ${finalDuration}ms)...`);
-      
       cameraRef.current.stopRecording();
-      
-      if (recordingTimerRef.current) {
-        clearInterval(recordingTimerRef.current);
-        recordingTimerRef.current = null;
-      }
-      
-      if (recordingPromiseRef.current) {
-        try {
-          const video = await recordingPromiseRef.current;
-          console.log('Video recorded:', video);
-          recordingPromiseRef.current = null;
-          recordingStartTimeRef.current = 0;
-          setRecordingDuration(0);
-          
-          if (video?.uri) {
-            // Reset editing state before setting new video
-            resetVideoEditingState();
-            
-            // Check file size
-            try {
-              const fileInfo = await FileSystem.getInfoAsync(video.uri);
-              
-              if (fileInfo.exists && fileInfo.size) {
-                const fileSizeMB = fileInfo.size / (1024 * 1024);
-                console.log(`Video size: ${fileSizeMB.toFixed(2)} MB`);
-                
-                if (fileSizeMB > MAX_FILE_SIZE_MB) {
-                  setShowFileSizeError(true);
-                  setTimeout(() => setShowFileSizeError(false), 3000);
-                  setIsRecording(false);
-                  return;
-                }
-              }
-              
-              setCapturedVideo(video.uri);
-            } catch (error) {
-              console.error('Error checking file size:', error);
-              // If we can't check size, still allow the video
-              setCapturedVideo(video.uri);
-            }
-          } else {
-            // No video URI - recording might have been too short
-            throw new Error('No video data produced - recording was too short');
-          }
-        } catch (promiseError: any) {
-          // Handle errors from the recording promise
-          const errorMessage = promiseError?.message || '';
-          if (errorMessage.includes('no data could be produced') || 
-              errorMessage.includes('Recording was stopped before any data could be produced') ||
-              errorMessage.includes('No video data produced') ||
-              errorMessage.includes('too short')) {
-            console.log('Recording too short - no data produced:', errorMessage);
-            Alert.alert(
-              'Recording Too Short',
-              'Please record for at least 1 second.',
-              [{ text: 'OK' }]
-            );
-            recordingPromiseRef.current = null;
-            recordingStartTimeRef.current = 0;
-            setRecordingDuration(0);
-            isRecordingStartedRef.current = false;
-            setIsRecording(false);
-            return;
-          }
-          // Re-throw other errors to be caught by outer catch
-          throw promiseError;
-        }
-      }
-      
+    } catch (error) {
+      console.error('Error stopping recording:', error);
       setIsRecording(false);
-    } catch (error: any) {
-      if (recordingTimerRef.current) {
-        clearInterval(recordingTimerRef.current);
-        recordingTimerRef.current = null;
-      }
-      
-      if (error?.message?.includes('no data could be produced') || 
-          error?.message?.includes('Recording was stopped before any data could be produced')) {
-        console.log('Recording too short - no data produced');
-        // Show a user-friendly message
-        Alert.alert(
-          'Recording Too Short',
-          'Please record for at least 1 second.',
-          [{ text: 'OK' }]
-        );
-      } else {
-        console.error('Error stopping recording:', error        );
-      }
-      setIsRecording(false);
-      recordingPromiseRef.current = null;
-      recordingStartTimeRef.current = 0;
       setRecordingDuration(0);
-      isRecordingStartedRef.current = false;
+      recordingInProgressRef.current = false;
+      if (recordingTimerRef.current) {
+        clearInterval(recordingTimerRef.current);
+        recordingTimerRef.current = null;
+      }
     }
   };
 
+  const handleRecordButtonPress = () => {
+    if (isRecording) {
+      stopRecording();
+    } else {
+      startRecording();
+    }
+  };
 
   const handleRetakeVideo = () => {
     setCapturedVideo(null);
     resetVideoEditingState();
   };
 
-  const [isTrimming, setIsTrimming] = useState(false);
-
-  const handleUseVideo = async () => {
-    if (capturedVideo) {
-      // Check if video needs to be trimmed
-      const needsTrimming = trimStart > 0 || (trimEnd > 0 && trimEnd < videoDuration);
-      
-      if (needsTrimming && trimEnd > trimStart) {
-        try {
-          setIsTrimming(true);
-          
-          // Trim the video using FFmpeg
-          const trimmedVideoUri = await trimVideo(capturedVideo, trimStart, trimEnd);
-          
-          setIsTrimming(false);
-          
-          // Navigate to upload screen with trimmed video URI (no trim parameters needed)
-          router.push({
-            pathname: '/upload',
-            params: { 
-              videoUri: trimmedVideoUri,
-            },
-          });
-        } catch (error: any) {
-          console.error('Error trimming video:', error);
-          setIsTrimming(false);
-          
-          const errorMessage = error?.message || 'Failed to trim video';
-          const isFFmpegError = errorMessage.includes('FFmpeg') || 
-                                errorMessage.includes('development build') ||
-                                errorMessage.includes('native module');
-          
-          Alert.alert(
-            isFFmpegError ? 'Trimming Not Available' : 'Error',
-            isFFmpegError
-              ? 'Video trimming requires a development build with FFmpeg support. FFmpeg is not available in Expo Go. The full video will be uploaded instead.'
-              : 'Failed to trim video. The full video will be uploaded instead.',
-            [
-              {
-                text: 'Upload Full Video',
-                onPress: () => {
-                  router.push({
-                    pathname: '/upload',
-                    params: { videoUri: capturedVideo },
-                  });
-                  setCapturedVideo(null);
-                  resetVideoEditingState();
-                },
-              },
-              { text: 'Cancel', style: 'cancel' },
-            ]
-          );
-          return;
-        }
-      } else {
-        // No trimming needed, use original video
-        router.push({
-          pathname: '/upload',
-          params: { videoUri: capturedVideo },
-        });
-      }
-      
-      setCapturedVideo(null);
-      resetVideoEditingState();
-    }
-  };
-
-  // Function to trim video using FFmpeg
-  // Note: FFmpeg requires a development build (not available in Expo Go)
-  const trimVideo = async (videoUri: string, startTime: number, endTime: number): Promise<string> => {
-    // Check if FFmpeg is available before trying to use it
-    let RNFFmpeg: any = null;
-    
-    try {
-      // Try to require FFmpeg module - this will fail in Expo Go with native module error
-      RNFFmpeg = require('react-native-ffmpeg');
-    } catch (e: any) {
-      // Module doesn't exist or native module error - this is expected in Expo Go
-      const errorMsg = e?.message || String(e) || 'Unknown error';
-      console.log('FFmpeg require error:', errorMsg);
-      
-      if (errorMsg.includes('native module') || 
-          errorMsg.includes('doesn\'t exist') || 
-          errorMsg.includes('Invariant Violation')) {
-        throw new Error(
-          'FFmpeg not available. Video trimming requires a development build with react-native-ffmpeg installed. ' +
-          'FFmpeg is not available in Expo Go. The full video will be uploaded instead.'
-        );
-      }
-      throw new Error(
-        'FFmpeg module not found. Video trimming requires a development build. ' +
-        'The full video will be uploaded instead.'
-      );
-    }
-    
-    // Check if FFmpeg methods are available (might fail in Expo Go even if module exists)
-    if (!RNFFmpeg || typeof RNFFmpeg.executeAsync !== 'function') {
-      throw new Error(
-        'FFmpeg is not properly configured. Video trimming requires a development build. ' +
-        'The full video will be uploaded instead.'
-      );
-    }
-    
-    try {
-      // Calculate duration
-      const duration = endTime - startTime;
-      
-      // Create output path for trimmed video
-      const trimmedVideoPath = `${FileSystem.cacheDirectory}trimmed_${Date.now()}.mp4`;
-      
-      // Build FFmpeg command to trim video
-      // -ss: start time, -t: duration, -i: input, -c copy: copy codecs (fast), -avoid_negative_ts make_zero: fix timestamps
-      const command = `-ss ${startTime} -i "${videoUri}" -t ${duration} -c copy -avoid_negative_ts make_zero "${trimmedVideoPath}"`;
-      
-      console.log('Trimming video with command:', command);
-      
-      // Execute FFmpeg command
-      const returnCode = await RNFFmpeg.executeAsync(command);
-      
-      if (returnCode === 0) {
-        console.log('Video trimmed successfully:', trimmedVideoPath);
-        return trimmedVideoPath;
-      } else {
-        throw new Error(`FFmpeg returned code ${returnCode}`);
-      }
-    } catch (error: any) {
-      console.error('Video trimming error:', error);
-      // Re-throw the error with context
-      if (error.message && (error.message.includes('development build') || 
-                            error.message.includes('not available') || 
-                            error.message.includes('FFmpeg') ||
-                            error.message.includes('native module'))) {
-        throw error;
-      }
-      throw new Error(
-        'Failed to trim video. ' + (error.message || 'Unknown error') + 
-        ' The full video will be uploaded instead.'
-      );
-    }
-  };
-
-  const handleRecordPress = () => {
-    if (!isCameraReady) {
-      console.log('Please wait for camera to be ready');
-      return;
-    }
-    
-    // Start recording video on tap
-    if (!isRecording) {
-      startRecording();
-    }
-  };
-
-  const handleStopRecording = () => {
-    if (isRecording) {
-      stopRecording();
-    }
+  const handleUseVideo = () => {
+    router.push({
+      pathname: '/upload',
+      params: { videoUri: capturedVideo },
+    });
+    setCapturedVideo(null);
+    resetVideoEditingState();
   };
 
   if (!permission || !audioPermission) {
@@ -1181,14 +743,14 @@ export default function CreateScreen() {
 
   return (
     <View style={styles.container}>
-      {/* Camera View */}
       {showCamera && (
         <CameraView
+          key={cameraKey}
           ref={cameraRef}
           style={styles.camera}
           facing={facing}
           onCameraReady={handleCameraReady}
-          mode="video"
+          mode='video'
         >
           <View style={styles.overlay}>
             {!isCameraReady && (
@@ -1200,10 +762,11 @@ export default function CreateScreen() {
             
             <Pressable
               style={[styles.closeButton, { top: insets.top + 16 }]}
-              onPress={handleClose}
+              onPress={() => router.push('/(tabs)')}
             >
               <Ionicons name="close" size={28} color="#fff" />
             </Pressable>
+            
             <Pressable
               style={[styles.flipButton, { top: insets.top + 16 }]}
               onPress={toggleCameraFacing}
@@ -1223,12 +786,12 @@ export default function CreateScreen() {
               <View style={styles.instructionsContainer}>
                 <Text style={styles.instructionText}>
                   {isRecording 
-                    ? `🔴 ${Math.floor(recordingDuration / 60)}:${String(recordingDuration % 60).padStart(2, '0')} / 4:00` 
-                    : 'Tap to start recording video'}
+                    ? `≡ƒö┤ ${Math.floor(recordingDuration / 60)}:${String(recordingDuration % 60).padStart(2, '0')} / 4:00` 
+                    : 'Tap to start recording'}
                 </Text>
                 {!isRecording && (
                   <Text style={styles.videoLimitText}>
-                    📹 Video: Max 4 mins • Max 100 MB
+                    Video: Max 4 mins • Max 100 MB
                   </Text>
                 )}
               </View>
@@ -1246,30 +809,58 @@ export default function CreateScreen() {
                   />
                 </Pressable>
                 
-                {!isRecording ? (
-                  <Pressable
-                    style={[
-                      styles.recordButton, 
-                      !isCameraReady && styles.recordButtonDisabled
-                    ]}
-                    onPress={handleRecordPress}
-                    disabled={!isCameraReady}
-                  >
-                    <View style={styles.recordIcon} />
-                  </Pressable>
-                ) : (
-                  <Pressable
-                    style={[styles.recordButton, styles.recordButtonActive]}
-                    onPress={handleStopRecording}
-                  >
-                    <View style={styles.stopIcon} />
-                  </Pressable>
-                )}
+                <Pressable
+                  style={[
+                    styles.recordButton, 
+                    !isCameraReady && styles.recordButtonDisabled,
+                    isRecording && styles.recordButtonActive
+                  ]}
+                  onPress={handleRecordButtonPress}
+                  disabled={!isCameraReady}
+                >
+                  <View style={isRecording ? styles.stopIcon : styles.recordIcon} />
+                </Pressable>
               </View>
             </View>
           </View>
         </CameraView>
       )}
+
+      {/* Photo Preview Modal */}
+      {/* <Modal
+        visible={capturedPhoto !== null}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={handleRetake}
+      >
+        <View style={styles.photoPreviewContainer}>
+          {capturedPhoto && (
+            <Image 
+              source={{ uri: capturedPhoto }} 
+              style={styles.photoPreview}
+              resizeMode="contain"
+            />
+          )}
+          
+          <View style={styles.photoPreviewControls}>
+            <Pressable
+              style={styles.photoPreviewButton}
+              onPress={handleRetake}
+            >
+              <Ionicons name="close-circle" size={40} color="#fff" />
+              <Text style={styles.photoPreviewButtonText}>Retake</Text>
+            </Pressable>
+            
+            <Pressable
+              style={[styles.photoPreviewButton, styles.usePhotoButton]}
+              onPress={handleUsePhoto}
+            >
+              <Ionicons name="checkmark-circle" size={40} color="#20D5EC" />
+              <Text style={[styles.photoPreviewButtonText, styles.usePhotoButtonText]}>Use Photo</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal> */}
 
       {/* Trimming Loading Modal */}
       <Modal

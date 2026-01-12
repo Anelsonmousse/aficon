@@ -218,23 +218,28 @@ export default function EditProfileScreen() {
       const data = await response.json();
 
       if (response.ok) {
-        // Update stored user data
+        // Update stored user data with the response data
         try {
           const existingUserData = await AsyncStorage.getItem('userData');
+          let updatedUserData;
           if (existingUserData) {
             const userData = JSON.parse(existingUserData);
-            const updatedUserData = {
+            updatedUserData = {
               ...userData,
-              ...data,
+              ...data, // Merge with response data which has the latest values
             };
-            await AsyncStorage.setItem('userData', JSON.stringify(updatedUserData));
+          } else {
+            updatedUserData = data;
           }
+          await AsyncStorage.setItem('userData', JSON.stringify(updatedUserData));
         } catch (storageError) {
           console.error('Error updating user data:', storageError);
         }
 
         setIsSaving(false);
         Alert.alert('Success', 'Profile updated successfully');
+        
+        // Navigate back - useFocusEffect in profile page will trigger and fetch fresh data
         router.back();
       } else {
         setIsSaving(false);

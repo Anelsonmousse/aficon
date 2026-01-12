@@ -75,19 +75,23 @@ export default function SponsorInfo() {
         return;
       }
 
-      const response = await fetchWithAuth(buildApiUrl('/user/me/'), {
+      const payload = {
+        username: companyName.trim(),
+        address: companyAddress.trim(),
+        phone: companyContactNumber.trim(),
+        country: companyCountry.trim(),
+        website: companyWebsite.trim() || null,
+      };
+
+      console.log('Sponsor Info - Sending to backend:', JSON.stringify(payload, null, 2));
+
+      const response = await fetchWithAuth(buildApiUrl('/api/user/'), {
         method: 'PUT',
         headers: {
           'accept': 'application/json',
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          company_name: companyName.trim(),
-          company_address: companyAddress.trim(),
-          company_contact_number: companyContactNumber.trim(),
-          company_country: companyCountry.trim(),
-          company_website: companyWebsite.trim() || null,
-        }),
+        body: JSON.stringify(payload),
       });
 
       const data = await response.json();
@@ -100,11 +104,11 @@ export default function SponsorInfo() {
             const userData = JSON.parse(existingUserData);
             const updatedUserData = {
               ...userData,
-              company_name: companyName.trim(),
-              company_address: companyAddress.trim(),
-              company_contact_number: companyContactNumber.trim(),
-              company_country: companyCountry.trim(),
-              company_website: companyWebsite.trim() || null,
+              username: companyName.trim(),
+              address: companyAddress.trim(),
+              phone: companyContactNumber.trim(),
+              country: companyCountry.trim(),
+              website: companyWebsite.trim() || null,
             };
             await AsyncStorage.setItem('userData', JSON.stringify(updatedUserData));
           }
@@ -113,8 +117,8 @@ export default function SponsorInfo() {
         }
 
         setIsSubmitting(false);
-        // Navigate to main app after successful submission
-        router.replace('/(tabs)');
+        // Navigate to company profile picture page
+        router.replace('/auth/company_profile_picture');
       } else {
         setIsSubmitting(false);
         const errorMsg = typeof data === 'string' ? data : (data.message || data.detail?.[0]?.msg || 'Something went wrong. Please try again.');

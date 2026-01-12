@@ -74,7 +74,7 @@ interface UserData {
   website?: string;
   followers: string;
   following: string;
-  likes: string;
+  votes: string;
   videos: number;
   isFollowing: boolean;
   isPrivate: boolean;
@@ -98,7 +98,7 @@ export default function UserProfileScreen() {
     bio: '',
     followers: '0',
     following: '0',
-    likes: '0',
+    votes: '0',
     videos: 0,
     isFollowing: false,
     isPrivate: false,
@@ -106,7 +106,6 @@ export default function UserProfileScreen() {
   const [isLoadingUser, setIsLoadingUser] = useState(true);
   const [activeTab, setActiveTab] = useState('Videos');
   const [isFollowing, setIsFollowing] = useState(false);
-  const [isSubscribed, setIsSubscribed] = useState(false);
   const [fullScreenIndex, setFullScreenIndex] = useState<number | null>(null);
   const fullScreenFlatListRef = useRef<FlatList>(null);
   const [profileVideos, setProfileVideos] = useState<VideoItem[]>([]);
@@ -322,7 +321,7 @@ export default function UserProfileScreen() {
             website: data.website || undefined,
             followers: formatNumber(data.followers || 0),
             following: formatNumber(data.following || 0),
-            likes: formatNumber(data.likes || 0),
+            votes: formatNumber(data.votes || 0),
             videos: data.videos || 0,
             isFollowing: false, // This would need a separate endpoint to check
             isPrivate: false, // This would need a separate endpoint to check
@@ -581,14 +580,6 @@ export default function UserProfileScreen() {
     tabIndicator: { backgroundColor: isDark ? '#20D5EC' : '#20D5EC' },
     emptyStateTitle: { color: isDark ? '#fff' : '#000' },
     emptyStateText: { color: isDark ? '#999' : '#666' },
-    subscribeButton: {
-      borderColor: isDark ? '#333' : '#ccc',
-      backgroundColor: isDark ? '#1a1a1a' : '#fff',
-    },
-    subscribedButton: {
-      borderColor: '#20D5EC',
-      backgroundColor: isDark ? '#0a1a1f' : '#f0f9ff',
-    },
     followingButton: {
       borderColor: isDark ? '#333' : '#ccc',
     },
@@ -628,9 +619,7 @@ export default function UserProfileScreen() {
                   <Ionicons name="checkmark-circle" size={16} color="#20D5EC" />
                 </View>
               </View>
-              <Pressable style={styles.menuButton}>
-                <Ionicons name="ellipsis-horizontal" size={24} color={isDark ? '#fff' : '#000'} />
-              </Pressable>
+              <View style={{ width: 24 }} />
             </View>
           </View>
 
@@ -692,9 +681,9 @@ export default function UserProfileScreen() {
                 <Text style={[styles.statCardLabel, dynamicStyles.statCardLabel]}>Following</Text>
               </Pressable>
               <View style={[styles.statCard, dynamicStyles.statCard]}>
-                <Ionicons name="heart" size={Platform.OS === 'android' ? 16 : 20} color="#20D5EC" />
-                <Text style={[styles.statCardNumber, dynamicStyles.statCardNumber]}>{userData.likes}</Text>
-                <Text style={[styles.statCardLabel, dynamicStyles.statCardLabel]}>Likes</Text>
+                <Ionicons name="star" size={Platform.OS === 'android' ? 16 : 20} color="#20D5EC" />
+                <Text style={[styles.statCardNumber, dynamicStyles.statCardNumber]}>{userData.votes}</Text>
+                <Text style={[styles.statCardLabel, dynamicStyles.statCardLabel]}>Votes</Text>
               </View>
             </View>
 
@@ -721,7 +710,7 @@ export default function UserProfileScreen() {
               </View>
             )}
 
-            {/* Follow and Subscribe Buttons */}
+            {/* Follow Button */}
             <View style={styles.actionButtonsContainer}>
               <Pressable 
                 style={[
@@ -736,25 +725,6 @@ export default function UserProfileScreen() {
                 ]}>
                   {isFollowing ? 'Following' : 'Follow'}
                 </Text>
-              </Pressable>
-              <Pressable 
-                style={[
-                  styles.subscribeButton,
-                  dynamicStyles.subscribeButton,
-                  isSubscribed && dynamicStyles.subscribedButton
-                ]}
-                onPress={async () => {
-                  if (!isFollowing) {
-                    await handleFollow();
-                  }
-                  setIsSubscribed(!isSubscribed);
-                }}
-              >
-                <Ionicons 
-                  name={isSubscribed ? "notifications" : "notifications-outline"} 
-                  size={24} 
-                  color={isSubscribed ? "#20D5EC" : (isDark ? "#fff" : "#000")} 
-                />
               </Pressable>
             </View>
           </View>
@@ -860,9 +830,6 @@ const styles = StyleSheet.create({
   },
   verificationBadge: {
     marginLeft: 2,
-  },
-  menuButton: {
-    padding: 4,
   },
   profileSection: {
     paddingHorizontal: 20,
@@ -973,20 +940,6 @@ const styles = StyleSheet.create({
   },
   followingButtonText: {
     color: '#000',
-  },
-  subscribeButton: {
-    width: 50,
-    height: 50,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#ccc',
-    backgroundColor: '#fff',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  subscribedButton: {
-    borderColor: '#20D5EC',
-    backgroundColor: '#f0f9ff',
   },
   highlightsContainer: {
     marginTop: 0,

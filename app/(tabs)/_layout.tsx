@@ -1,8 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Tabs, usePathname, useRouter, useSegments } from 'expo-router';
-import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { HapticTab } from '@/components/haptic-tab';
@@ -118,38 +118,83 @@ function HomeTabButton(props: any) {
   const segments = useSegments();
   const { setIsRefreshing } = useRefresh();
   const lastPathnameRef = useRef(pathname);
+  const [isSponsor, setIsSponsor] = useState(false);
+  const [isCheckingSponsor, setIsCheckingSponsor] = useState(true);
+  
+  // Check if user is sponsor
+  useEffect(() => {
+    const checkSponsor = async () => {
+      try {
+        const userData = await AsyncStorage.getItem('userData');
+        if (userData) {
+          const parsed = JSON.parse(userData);
+          setIsSponsor(parsed.type === 'sponsor');
+        }
+      } catch (error) {
+        console.error('Error checking sponsor status:', error);
+      } finally {
+        setIsCheckingSponsor(false);
+      }
+    };
+    checkSponsor();
+  }, []);
   
   // Update ref when pathname changes
   useEffect(() => {
     lastPathnameRef.current = pathname;
   }, [pathname]);
   
-  const handlePress = (e: any) => {
+  const handlePress = async (e: any) => {
+    if (isCheckingSponsor) {
+      // Wait for sponsor check to complete
+      return;
+    }
+    
     const currentPathname = pathname || lastPathnameRef.current;
     
-    // Check if we're on the home/index page using multiple methods
+    // Check if we're on the home page (either index or sponsor-home)
     const currentPathnameStr = String(currentPathname);
     const isOnHomePage = 
       currentPathnameStr.includes('index') || 
+      currentPathnameStr.includes('sponsor-home') ||
       currentPathnameStr === '/(tabs)' ||
       currentPathnameStr === '/' ||
       (segments.length === 1 && segments[0] === '(tabs)') ||
-      (segments.length === 2 && segments[0] === '(tabs)' && String(segments[1]) === 'index');
+      (segments.length === 2 && segments[0] === '(tabs)' && (String(segments[1]) === 'index' || String(segments[1]) === 'sponsor-home'));
     
-    console.log('HomeTabButton pressed - pathname:', currentPathname, 'segments:', segments, 'isOnHomePage:', isOnHomePage);
+    // Check if we're currently in the tabs group
+    const isInTabsGroup = segments.length > 0 && segments[0] === '(tabs)';
+    
+    console.log('HomeTabButton pressed - pathname:', currentPathname, 'segments:', segments, 'isOnHomePage:', isOnHomePage, 'isInTabsGroup:', isInTabsGroup, 'isSponsor:', isSponsor);
     
     if (isOnHomePage) {
       // If already on home page, trigger refresh and prevent navigation
       console.log('Already on home - triggering refresh');
       setIsRefreshing(true);
-      // Don't call props.onPress to prevent navigation
-      // Return early to prevent default navigation
+      e.preventDefault?.();
       return;
     } else {
-      // Navigate to home page normally
-      console.log('Not on home - navigating to home');
-      // Call the original onPress to allow navigation
-      props.onPress?.(e);
+      // Not on home page - navigate to home
+      e.preventDefault?.();
+      
+      // Navigate to root tabs - this is the most reliable method (like a back button)
+      // The tab layout's redirect logic will automatically route to the correct home tab
+      // based on sponsor status (sponsor-home for sponsors, index for regular users)
+      setTimeout(() => {
+        try {
+          // Navigate to root tabs - this always works
+          router.push('/(tabs)');
+          // The useEffect in TabLayout will automatically redirect to the correct tab
+        } catch (error) {
+          console.error('Navigation to tabs root failed:', error);
+          // Fallback: try replace
+          try {
+            router.replace('/(tabs)');
+          } catch (replaceError) {
+            console.error('Replace also failed:', replaceError);
+          }
+        }
+      }, 0);
     }
   };
   
@@ -184,7 +229,16 @@ function ProfileTabButton(props: any) {
         // Don't call props.onPress to prevent navigation to profile
         return;
       }
-      // User is authenticated, allow navigation
+      // Check if user is sponsor and redirect to sponsor-profile
+      const userData = await AsyncStorage.getItem('userData');
+      if (userData) {
+        const parsed = JSON.parse(userData);
+        if (parsed.type === 'sponsor') {
+          router.push('/(tabs)/sponsor-profile');
+          return;
+        }
+      }
+      // User is authenticated, allow navigation to regular profile
       props.onPress?.(e);
     } catch (error) {
       console.error('[PROFILE-TAB] Error checking auth:', error);
@@ -219,13 +273,35 @@ export default function TabLayout() {
   const pathname = usePathname();
   const segments = useSegments();
   const router = useRouter();
+  const [isSponsor, setIsSponsor] = useState(false);
+  const [isCheckingSponsor, setIsCheckingSponsor] = useState(true);
+  
+  // Check if user is sponsor
+  useEffect(() => {
+    const checkSponsor = async () => {
+      try {
+        const userData = await AsyncStorage.getItem('userData');
+        if (userData) {
+          const parsed = JSON.parse(userData);
+          setIsSponsor(parsed.type === 'sponsor');
+        }
+      } catch (error) {
+        console.error('Error checking sponsor status:', error);
+      } finally {
+        setIsCheckingSponsor(false);
+      }
+    };
+    checkSponsor();
+  }, []);
+  
   // Check if we're on the home screen
   const pathnameStr = String(pathname);
   const isOnHomeScreen = pathnameStr.includes('index') || 
+                         pathnameStr.includes('sponsor-home') ||
                          pathnameStr === '/(tabs)' ||
                          pathnameStr === '/' ||
       (segments.length === 1 && segments[0] === '(tabs)') ||
-      (segments.length === 2 && segments[0] === '(tabs)' && String(segments[1]) === 'index');
+      (segments.length === 2 && segments[0] === '(tabs)' && (String(segments[1]) === 'index' || String(segments[1]) === 'sponsor-home'));
   
   // Clear current video item when leaving home screen
   useEffect(() => {
@@ -245,10 +321,59 @@ export default function TabLayout() {
 
   const tabBarHeight = Platform.OS === 'ios' ? 60 + insets.bottom : 60 + insets.bottom;
   
+  // Check if user is sponsor and redirect to sponsor home instead of index
+  useEffect(() => {
+    const checkSponsorAndRedirect = async () => {
+      try {
+        const accessToken = await AsyncStorage.getItem('accessToken');
+        if (!accessToken) {
+          return;
+        }
+
+        const userData = await AsyncStorage.getItem('userData');
+        if (userData) {
+          const parsed = JSON.parse(userData);
+          const isSponsor = parsed.type === 'sponsor';
+          
+          // Check if we're trying to navigate to index and user is sponsor
+          const isOnIndexPage = pathnameStr.includes('index') || 
+                               pathnameStr === '/(tabs)' ||
+                               pathnameStr === '/' ||
+                               (segments.length === 1 && segments[0] === '(tabs)') ||
+                               (segments.length === 2 && segments[0] === '(tabs)' && String(segments[1]) === 'index');
+          
+          if (isSponsor && isOnIndexPage) {
+            // Redirect sponsor to sponsor-home instead of index
+            setTimeout(() => {
+              try {
+                router.replace('/(tabs)/sponsor-home');
+              } catch (navError) {
+                console.error('[TAB-LAYOUT] Navigation error:', navError);
+              }
+            }, 50);
+          } else if (!isSponsor && (pathnameStr.includes('sponsor-home') || (pathnameStr === '/(tabs)' && segments.length <= 1))) {
+            // Redirect regular user to index if they somehow got to sponsor-home or root tabs
+            setTimeout(() => {
+              try {
+                router.replace('/(tabs)/index' as any);
+              } catch (navError) {
+                console.error('[TAB-LAYOUT] Navigation error:', navError);
+              }
+            }, 50);
+          }
+        }
+      } catch (error) {
+        console.error('[TAB-LAYOUT] Error checking sponsor status:', error);
+      }
+    };
+    
+    checkSponsorAndRedirect();
+  }, [pathnameStr, segments, router]);
+
   // Check if user is navigating to protected pages and redirect to login if not authenticated
   useEffect(() => {
     const checkAuth = async () => {
-      const isOnProfilePage = pathnameStr.includes('profile') || 
+      const isOnProfilePage = pathnameStr.includes('profile') && !pathnameStr.includes('sponsor-profile') || 
                               (segments.length === 2 && segments[0] === '(tabs)' && String(segments[1]) === 'profile');
       const isOnCategoryPage = pathnameStr.includes('category') || 
                               (segments.length === 2 && segments[0] === '(tabs)' && String(segments[1]) === 'category');
@@ -272,6 +397,21 @@ export default function TabLayout() {
                 }
               }
             }, 50);
+          } else {
+            // Check if user is sponsor and on profile page - redirect to sponsor-profile
+            const userData = await AsyncStorage.getItem('userData');
+            if (userData) {
+              const parsed = JSON.parse(userData);
+              if (parsed.type === 'sponsor' && isOnProfilePage) {
+                setTimeout(() => {
+                  try {
+                    router.replace('/(tabs)/sponsor-profile');
+                  } catch (navError) {
+                    console.error('[TAB-LAYOUT] Navigation error:', navError);
+                  }
+                }, 50);
+              }
+            }
           }
         } catch (error) {
           console.error('[TAB-LAYOUT] Error checking auth:', error);
@@ -286,6 +426,15 @@ export default function TabLayout() {
   useEffect(() => {
     console.log('TabLayout - isOnHomeScreen:', isOnHomeScreen, 'currentVideoItem:', currentVideoItem ? 'exists' : 'null', 'pathname:', pathnameStr);
   }, [isOnHomeScreen, currentVideoItem, pathnameStr]);
+
+  // Don't render tabs until we've checked sponsor status
+  if (isCheckingSponsor) {
+    return (
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#000' }}>
+        <ActivityIndicator size="large" color="#20D5EC" />
+      </View>
+    );
+  }
 
   return (
     <View style={{ flex: 1 }}>
@@ -305,7 +454,25 @@ export default function TabLayout() {
       }}>
       <Tabs.Screen
         name="index"
-        options={{
+        options={isSponsor ? {
+          href: null, // Hide for sponsors
+        } : {
+          title: 'Home',
+          tabBarIcon: ({ color }) => (
+            isRefreshing ? (
+              <ActivityIndicator size="small" color={color} />
+            ) : (
+              <IconSymbol size={24} name="house.fill" color={color} />
+            )
+          ),
+          tabBarButton: HomeTabButton,
+        }}
+      />
+      <Tabs.Screen
+        name="sponsor-home"
+        options={!isSponsor ? {
+          href: null, // Hide for regular users
+        } : {
           title: 'Home',
           tabBarIcon: ({ color }) => (
             isRefreshing ? (
@@ -319,7 +486,9 @@ export default function TabLayout() {
       />
       <Tabs.Screen
         name="category"
-        options={{
+        options={isSponsor ? {
+          href: null, // Hide for sponsors
+        } : {
           title: 'Category',
           tabBarIcon: ({ color }) => <IconSymbol size={24} name="square.grid.2x2.fill" color={color} />,
           tabBarButton: CategoryTabButton,
@@ -327,7 +496,9 @@ export default function TabLayout() {
       />
       <Tabs.Screen
         name="create"
-        options={{
+        options={isSponsor ? {
+          href: null, // Hide for sponsors
+        } : {
           title: '',
           tabBarIcon: () => {
             // Use simple View with backgroundColor as fallback for LinearGradient
@@ -346,14 +517,28 @@ export default function TabLayout() {
       />
       <Tabs.Screen
         name="leaderboard"
-        options={{
+        options={isSponsor ? {
+          href: null, // Hide for sponsors
+        } : {
           title: 'LeaderBoard',
           tabBarIcon: ({ color }) => <IconSymbol size={24} name="trophy.fill" color={color} />,
         }}
       />
-        <Tabs.Screen
+      <Tabs.Screen
         name="profile"
-        options={{
+        options={isSponsor ? {
+          href: null, // Hide for sponsors
+        } : {
+          title: 'Profile',
+          tabBarIcon: ({ color }) => <IconSymbol size={24} name="person.fill" color={color} />,
+          tabBarButton: ProfileTabButton,
+        }}
+      />
+      <Tabs.Screen
+        name="sponsor-profile"
+        options={!isSponsor ? {
+          href: null, // Hide for regular users
+        } : {
           title: 'Profile',
           tabBarIcon: ({ color }) => <IconSymbol size={24} name="person.fill" color={color} />,
           tabBarButton: ProfileTabButton,
@@ -380,37 +565,68 @@ export default function TabLayout() {
           <Pressable onPress={handleProfilePress}>
             <Text style={styles.username}>{currentVideoItem.username}</Text>
           </Pressable>
-          <View style={styles.captionContainer}>
-            {!isCaptionExpanded ? (
-              <View style={styles.captionRow}>
-                <Text 
-                  style={styles.caption}
-                  numberOfLines={1}
-                  ellipsizeMode="tail"
-                >
-                  {currentVideoItem.caption}
-                </Text>
-                {currentVideoItem.caption.length > 50 && (
-                  <Pressable onPress={() => setIsCaptionExpanded(true)} pointerEvents="auto">
-                    <Text style={styles.seeMoreText}> see more</Text>
-                  </Pressable>
+          {/* Hide caption and category for ads */}
+          {currentVideoItem.type !== 'ad' && (
+            <>
+              <View style={styles.captionContainer}>
+                {!isCaptionExpanded ? (
+                  <View style={styles.captionRow}>
+                    <Text 
+                      style={styles.caption}
+                      numberOfLines={1}
+                      ellipsizeMode="tail"
+                    >
+                      {currentVideoItem.caption}
+                    </Text>
+                    {currentVideoItem.caption.length > 50 && (
+                      <Pressable onPress={() => setIsCaptionExpanded(true)} pointerEvents="auto">
+                        <Text style={styles.seeMoreText}> see more</Text>
+                      </Pressable>
+                    )}
+                  </View>
+                ) : (
+                  <View>
+                    <Text style={styles.caption}>
+                      {currentVideoItem.caption}
+                    </Text>
+                    <Pressable onPress={() => setIsCaptionExpanded(false)} pointerEvents="auto">
+                      <Text style={styles.seeMoreText}>see less</Text>
+                    </Pressable>
+                  </View>
                 )}
               </View>
-            ) : (
-              <View>
-                <Text style={styles.caption}>
-                  {currentVideoItem.caption}
-                </Text>
-                <Pressable onPress={() => setIsCaptionExpanded(false)} pointerEvents="auto">
-                  <Text style={styles.seeMoreText}>see less</Text>
-                </Pressable>
-              </View>
-            )}
-          </View>
-          {currentVideoItem.categoryName && (
-            <View style={styles.categoryInfo}>
-              <Text style={styles.categoryText}>{currentVideoItem.categoryName}</Text>
-            </View>
+              {currentVideoItem.categoryName && (
+                currentVideoItem.categoryId ? (
+                  <Pressable 
+                    style={styles.categoryInfo}
+                    pointerEvents="auto"
+                    onPress={() => {
+                      try {
+                        console.log('Navigating to category-videos:', {
+                          categoryId: currentVideoItem.categoryId,
+                          categoryName: currentVideoItem.categoryName
+                        });
+                        router.push({
+                          pathname: '/category-videos',
+                          params: {
+                            categoryId: currentVideoItem.categoryId!.toString(),
+                            categoryName: currentVideoItem.categoryName!,
+                          },
+                        });
+                      } catch (error) {
+                        console.error('Error navigating to category-videos:', error);
+                      }
+                    }}
+                  >
+                    <Text style={styles.categoryText}>{currentVideoItem.categoryName}</Text>
+                  </Pressable>
+                ) : (
+                  <View style={styles.categoryInfo}>
+                    <Text style={styles.categoryText}>{currentVideoItem.categoryName}</Text>
+                  </View>
+                )
+              )}
+            </>
           )}
         </View>
       </View>

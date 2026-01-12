@@ -5,12 +5,11 @@ import { useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacity, useColorScheme, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { buildApiUrl } from '../../constants/api';
+import { registerForPushNotificationsAsync } from '../../utils/notifications';
 
 const genderOptions = [
   { id: 'male', label: 'Male', icon: '👨' },
   { id: 'female', label: 'Female', icon: '👩' },
-  { id: 'other', label: 'Other', icon: '⚧️' },
-  { id: 'prefer_not_to_say', label: 'Prefer not to say', icon: '🔒' },
 ];
 
 export default function GenderScreen() {
@@ -73,8 +72,11 @@ export default function GenderScreen() {
         return;
       }
 
+      // Register for push notifications and get device token
+      const deviceToken = await registerForPushNotificationsAsync();
+
       // Prepare request body
-      const requestBody = {
+      const requestBody: any = {
         user_name: username,
         first_name: firstName,
         last_name: lastName,
@@ -84,6 +86,11 @@ export default function GenderScreen() {
         address: address || '',
         dob: dob,
       };
+
+      // Add device_token if available
+      if (deviceToken) {
+        requestBody.device_token = deviceToken;
+      }
 
       // Make API call
       const response = await fetch(buildApiUrl('/user/'), {
@@ -115,8 +122,8 @@ export default function GenderScreen() {
         }
 
         setIsSubmitting(false);
-        // Navigate directly to profile picture page
-        router.push('/auth/profile_picture');
+        // Navigate to interests page
+        router.push('/auth/interests');
       } else {
         setIsSubmitting(false);
         const errorMsg = typeof data === 'string' ? data : (data.message || data.detail?.[0]?.msg || 'Something went wrong. Please try again.');

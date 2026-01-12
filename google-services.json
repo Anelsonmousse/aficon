@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "68407376296",
+    "project_id": "africon-project",
+    "storage_bucket": "africon-project.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:68407376296:android:23c3259b6dec1d38da859d",
+        "android_client_info": {
+          "package_name": "com.africon.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "68407376296-al51re1tkvdh7lkn776073n8dg8nva0o.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCXDtJ1zDEBnkF4suY6_61kHT5MwY2OvBI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "68407376296-al51re1tkvdh7lkn776073n8dg8nva0o.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

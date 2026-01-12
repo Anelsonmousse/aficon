@@ -55,10 +55,6 @@ export default function ProfilePicture() {
     }
   };
 
-  const handleSkip = async () => {
-    router.replace('/(tabs)');
-  };
-
   const handleUpload = async () => {
     if (!selectedImg) {
       Alert.alert('No Image', 'Please select an image first');
@@ -159,9 +155,7 @@ export default function ProfilePicture() {
         <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
           <MaterialIcons name="arrow-back" size={24} color={isDark ? '#fff' : '#000'} />
         </TouchableOpacity>
-        <TouchableOpacity onPress={handleSkip}>
-          <Text style={styles.skipText}>Skip</Text>
-        </TouchableOpacity>
+        <View style={{ width: 40 }} />
       </View>
 
       <View style={styles.content}>
@@ -225,11 +219,6 @@ const styles = StyleSheet.create({
   },
   backButton: {
     padding: 8,
-  },
-  skipText: {
-    color: '#20D5EC',
-    fontSize: 16,
-    fontWeight: '600',
   },
   content: {
     flex: 1,

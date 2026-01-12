@@ -1,20 +1,18 @@
+import { buildApiUrl, fetchWithAuth } from '@/constants/api';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, useColorScheme, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, useColorScheme, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 export default function PrivacyScreen() {
   const router = useRouter();
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   
-  const [profilePrivate, setProfilePrivate] = useState(false);
-  const [hideLikes, setHideLikes] = useState(false);
-  const [hideFollowers, setHideFollowers] = useState(false);
-  const [allowMessages, setAllowMessages] = useState(true);
-  const [showActivityStatus, setShowActivityStatus] = useState(true);
-
   const dynamicStyles = {
     safeArea: { backgroundColor: isDark ? '#000' : '#fff' },
     container: { backgroundColor: isDark ? '#000' : '#fff' },
@@ -29,70 +27,27 @@ export default function PrivacyScreen() {
       backgroundColor: isDark ? '#1a1a1a' : '#f8f9fa',
       borderColor: isDark ? '#333' : '#e9ecef',
     },
+    dangerItem: {
+      backgroundColor: isDark ? '#2a1a1a' : '#fff5f5',
+    },
     settingText: { color: isDark ? '#fff' : '#000' },
     settingSubtext: { color: isDark ? '#999' : '#666' },
+    modalContent: {
+      backgroundColor: isDark ? '#1a1a1a' : '#fff',
+    },
+    modalTitle: { color: isDark ? '#fff' : '#000' },
+    modalMessage: { color: isDark ? '#999' : '#666' },
+    modalCancelButton: {
+      backgroundColor: isDark ? '#1a1a1a' : '#f8f9fa',
+      borderColor: isDark ? '#333' : '#e9ecef',
+    },
+    modalCancelText: { color: isDark ? '#fff' : '#000' },
   };
 
   const privacySections = [
     {
-      title: 'Account Privacy',
-      items: [
-        {
-          id: 'private',
-          title: 'Private Account',
-          subtext: 'Only approved followers can see your content',
-          type: 'switch',
-          value: profilePrivate,
-          onToggle: setProfilePrivate,
-        },
-        {
-          id: 'hideLikes',
-          title: 'Hide Like Counts',
-          subtext: 'Hide the number of likes on your posts',
-          type: 'switch',
-          value: hideLikes,
-          onToggle: setHideLikes,
-        },
-        {
-          id: 'hideFollowers',
-          title: 'Hide Follower Count',
-          subtext: 'Hide your follower and following counts',
-          type: 'switch',
-          value: hideFollowers,
-          onToggle: setHideFollowers,
-        },
-      ],
-    },
-    {
-      title: 'Interactions',
-      items: [
-        {
-          id: 'messages',
-          title: 'Allow Messages',
-          subtext: 'Let others send you direct messages',
-          type: 'switch',
-          value: allowMessages,
-          onToggle: setAllowMessages,
-        },
-        {
-          id: 'activity',
-          title: 'Show Activity Status',
-          subtext: 'Show when you were last active',
-          type: 'switch',
-          value: showActivityStatus,
-          onToggle: setShowActivityStatus,
-        },
-      ],
-    },
-    {
       title: 'Data & Security',
       items: [
-        {
-          id: 'blocked',
-          title: 'Blocked Accounts',
-          subtext: 'Manage blocked users',
-          type: 'arrow',
-        },
         {
           id: 'download',
           title: 'Download Your Data',
@@ -136,11 +91,28 @@ export default function PrivacyScreen() {
                     style={[
                       styles.settingItem,
                       dynamicStyles.settingItem,
+                      item.danger && styles.dangerItem,
+                      item.danger && dynamicStyles.dangerItem,
                       itemIndex !== section.items.length - 1 && styles.settingItemBorder
                     ]}
                     onPress={() => {
                       if (item.type === 'arrow') {
-                        // Handle navigation
+                        if (item.id === 'download') {
+                          // Handle download data
+                          Alert.alert(
+                            'Download Your Data',
+                            'Your data will be sent to your registered email address. It may take several days to process. You will receive an email notification when your data is ready for download.',
+                            [
+                              {
+                                text: 'OK',
+                                style: 'default',
+                              },
+                            ]
+                          );
+                        } else if (item.id === 'delete') {
+                          // Show delete account warning modal
+                          setShowDeleteModal(true);
+                        }
                       }
                     }}
                   >
@@ -176,6 +148,90 @@ export default function PrivacyScreen() {
           ))}
         </ScrollView>
       </View>
+
+      {/* Delete Account Warning Modal */}
+      <Modal
+        visible={showDeleteModal}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => !isDeleting && setShowDeleteModal(false)}
+      >
+        <Pressable 
+          style={styles.modalOverlay}
+          onPress={() => !isDeleting && setShowDeleteModal(false)}
+        >
+          <Pressable 
+            style={[styles.modalContent, dynamicStyles.modalContent]} 
+            onPress={(e) => e.stopPropagation()}
+          >
+            <View style={styles.modalHeader}>
+              <Ionicons name="warning-outline" size={48} color="#ff3b30" />
+              <Text style={[styles.modalTitle, dynamicStyles.modalTitle]}>Delete Account</Text>
+              <Text style={[styles.modalMessage, dynamicStyles.modalMessage]}>
+                Your account will become inactive for the next 7 days before it is finally deleted. During this period, you won't be able to log in with this account. After 7 days, your account and all associated data will be permanently deleted and cannot be recovered.
+              </Text>
+            </View>
+            
+            <View style={styles.modalButtons}>
+              <Pressable
+                style={[styles.modalButton, styles.modalCancelButton, dynamicStyles.modalCancelButton]}
+                onPress={() => setShowDeleteModal(false)}
+                disabled={isDeleting}
+              >
+                <Text style={[styles.modalButtonText, dynamicStyles.modalCancelText]}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.modalButton, styles.modalConfirmButton]}
+                onPress={async () => {
+                  setIsDeleting(true);
+                  try {
+                    const response = await fetchWithAuth(buildApiUrl('/api/user/me/'), {
+                      method: 'DELETE',
+                      headers: {
+                        'accept': 'application/json',
+                      },
+                    });
+
+                    if (response.ok) {
+                      const data = await response.json();
+                      setShowDeleteModal(false);
+                      // Clear all AsyncStorage data
+                      await AsyncStorage.clear();
+                      // Navigate to sign in page
+                      Alert.alert(
+                        'Account Deleted',
+                        'Your account deletion request has been processed. Your account will be inactive for 7 days before final deletion.',
+                        [
+                          {
+                            text: 'OK',
+                            onPress: () => router.replace('/auth/sign_in'),
+                          },
+                        ]
+                      );
+                    } else {
+                      const errorData = await response.json().catch(() => ({}));
+                      const errorMsg = errorData.detail || errorData.message || 'Failed to delete account';
+                      Alert.alert('Error', errorMsg);
+                    }
+                  } catch (error) {
+                    console.error('Error deleting account:', error);
+                    Alert.alert('Error', 'Failed to delete account. Please try again.');
+                  } finally {
+                    setIsDeleting(false);
+                  }
+                }}
+                disabled={isDeleting}
+              >
+                {isDeleting ? (
+                  <ActivityIndicator color="#fff" size="small" />
+                ) : (
+                  <Text style={styles.modalConfirmText}>Confirm Delete</Text>
+                )}
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -211,10 +267,13 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
+  },
+  scrollContent: {
     padding: 20,
+    paddingTop: 24,
   },
   sectionContainer: {
-    marginBottom: 32,
+    marginBottom: 24,
   },
   sectionTitle: {
     fontSize: 13,
@@ -236,8 +295,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingVertical: 16,
+    paddingVertical: 18,
     backgroundColor: '#f8f9fa',
+    minHeight: 72,
+  },
+  dangerItem: {
+    backgroundColor: '#fff5f5',
   },
   settingItemBorder: {
     borderBottomWidth: 1,
@@ -254,13 +317,75 @@ const styles = StyleSheet.create({
   },
   dangerText: {
     color: '#ff3b30',
+    fontWeight: '600',
   },
-  settingSubtext: {
-    fontSize: 13,
-    color: '#666',
-  },
-  settingItemRight: {
-    marginLeft: 12,
-  },
+    dangerSubtext: {
+      color: '#ff6b6b',
+    },
+    settingSubtext: {
+      fontSize: 13,
+      color: '#666',
+      lineHeight: 18,
+      marginTop: 2,
+    },
+    settingItemRight: {
+      marginLeft: 12,
+    },
+    modalOverlay: {
+      flex: 1,
+      backgroundColor: 'rgba(0, 0, 0, 0.5)',
+      justifyContent: 'center',
+      alignItems: 'center',
+      padding: 20,
+    },
+    modalContent: {
+      backgroundColor: '#fff',
+      borderRadius: 16,
+      padding: 24,
+      width: '100%',
+      maxWidth: 400,
+    },
+    modalHeader: {
+      alignItems: 'center',
+      marginBottom: 24,
+    },
+    modalTitle: {
+      fontSize: 22,
+      fontWeight: '700',
+      color: '#000',
+      marginTop: 12,
+      marginBottom: 12,
+    },
+    modalMessage: {
+      fontSize: 14,
+      color: '#666',
+      textAlign: 'center',
+      lineHeight: 20,
+    },
+    modalButtons: {
+      flexDirection: 'row',
+      gap: 12,
+    },
+    modalButton: {
+      flex: 1,
+      paddingVertical: 14,
+      borderRadius: 8,
+      alignItems: 'center',
+    },
+    modalCancelButton: {
+      backgroundColor: '#f8f9fa',
+      borderWidth: 1,
+      borderColor: '#e9ecef',
+    },
+    modalConfirmButton: {
+      backgroundColor: '#ff3b30',
+    },
+    modalButtonText: {
+      fontSize: 16,
+      fontWeight: '600',
+    },
+    modalConfirmText: {
+      color: '#fff',
+    },
 });
 
